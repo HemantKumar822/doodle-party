@@ -9,6 +9,8 @@ import GameView from './GameView';
 import ErrorBoundary from '@/app/_components/ErrorBoundary';
 import logger from '@/app/_lib/logger';
 import { GAME_TIMERS } from '@/app/_config/gameConfig';
+import { Home, LoaderCircle, Palette, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
 
 export default function RoomPage() {
     const params = useParams();
@@ -81,25 +83,31 @@ export default function RoomPage() {
 
     if (error) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen p-8 text-center">
-                <div className="text-6xl mb-4">😵</div>
-                <h2 className="text-2xl font-bold mb-2 text-red-500">Connection Error</h2>
-                <p className="text-gray-600 mb-6">{error}</p>
-                <button
-                    onClick={() => window.location.reload()}
-                    className="doodle-button px-6 py-2"
-                >
-                    Retry
-                </button>
+            <div className="flex min-h-dvh items-center justify-center bg-paper p-4 text-center">
+                <div className="w-full max-w-md rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-8 shadow-[6px_6px_0px_#2C2C2C]">
+                    <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#2C2C2C] bg-red-100 text-red-700">
+                        <RefreshCw aria-hidden="true" className="h-7 w-7" />
+                    </div>
+                    <h2 className="mb-2 font-display text-2xl font-bold text-red-700">Connection Error</h2>
+                    <p className="mb-6 text-[#666666]">{error}</p>
+                    <button
+                        onClick={() => window.location.reload()}
+                        className="rounded-xl border-2 border-[#2C2C2C] bg-yellow-300 px-6 py-2 font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition active:translate-y-0.5 active:shadow-none"
+                    >
+                        Retry
+                    </button>
+                </div>
             </div>
         );
     }
 
     if (!room) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen">
-                <div className="animate-bounce text-4xl mb-4">🎨</div>
-                <div className="text-xl font-bold">Loading party...</div>
+            <div className="flex min-h-dvh items-center justify-center bg-paper p-4">
+                <div className="w-full max-w-sm rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-8 text-center shadow-[6px_6px_0px_#2C2C2C]">
+                    <Palette aria-hidden="true" className="mx-auto mb-4 h-10 w-10 animate-bounce text-[#2C2C2C]" />
+                    <div className="font-display text-xl font-bold text-[#2C2C2C]">Loading party...</div>
+                </div>
             </div>
         );
     }
@@ -135,9 +143,11 @@ export default function RoomPage() {
     // Show loading if we just joined but player not in list yet
     if (playerId && !currentPlayer && justJoined) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen">
-                <div className="animate-bounce text-4xl mb-4">🎉</div>
-                <div className="text-2xl font-bold font-display">Joining Party...</div>
+            <div className="flex min-h-dvh items-center justify-center bg-paper p-4">
+                <div className="w-full max-w-sm rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-8 text-center shadow-[6px_6px_0px_#2C2C2C]">
+                    <LoaderCircle aria-hidden="true" className="mx-auto mb-4 h-10 w-10 animate-spin text-[#2C2C2C]" />
+                    <div className="font-display text-2xl font-bold text-[#2C2C2C]">Joining Party...</div>
+                </div>
             </div>
         );
     }
@@ -149,10 +159,19 @@ export default function RoomPage() {
 
     if (currentPlayer && !currentPlayer.is_connected && !isRecentJoin && !justJoined) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen">
-                <div className="animate-spin text-4xl mb-4">🔄</div>
-                <div className="text-2xl font-bold font-display">Reconnecting...</div>
-                <p className="text-gray-500 mt-2">Please wait while we restore your session</p>
+            <div className="flex min-h-dvh items-center justify-center bg-paper p-4">
+                <div className="w-full max-w-sm rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-8 text-center shadow-[6px_6px_0px_#2C2C2C]">
+                    <LoaderCircle aria-hidden="true" className="mx-auto mb-4 h-10 w-10 animate-spin text-[#2C2C2C]" />
+                    <div className="font-display text-2xl font-bold text-[#2C2C2C]">Reconnecting...</div>
+                    <p className="mt-2 text-[#666666]">Please wait while we restore your session</p>
+                    <Link
+                        href="/"
+                        className="mt-6 inline-flex items-center gap-2 rounded-xl border-2 border-[#2C2C2C] bg-yellow-300 px-5 py-3 font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition active:translate-y-0.5 active:shadow-none"
+                    >
+                        <Home aria-hidden="true" className="h-5 w-5" />
+                        Back to Home
+                    </Link>
+                </div>
             </div>
         );
     }

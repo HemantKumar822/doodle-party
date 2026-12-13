@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #FFFEF9; /* COLORS.paper */
+  --background: #FAF5E8; /* Warm Drafting Desk */
   --foreground: #2C2C2C; /* COLORS.sketchDark */
   --font-permanent-marker: 'Permanent Marker', cursive;
+  --font-heading: 'Fredoka', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
   /* Color Variables */
@@ -11,6 +13,7 @@
   --peach: #FFF4E5;
   --blue: #E5F4FF;
   --mint: #F0FFE5;
+  --paper: #FFFEF9;
   --paper-warm: #FAF6EB;
   --paper-muted: #F2ECE0;
   --sketch-dark: #2C2C2C;
@@ -27,15 +30,14 @@ body {
   color: var(--foreground);
   font-family: var(--font-body);
 
-  /* Paper Texture Pattern */
+  /* Warm Drafting Desk: soft pastel corner washes + 28px dot-grid */
   background-image:
-    repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 2px,
-      rgba(44, 44, 44, 0.02) 2px,
-      rgba(44, 44, 44, 0.02) 4px
-    );
+    radial-gradient(circle at 8% 12%, rgba(254, 240, 138, 0.42), transparent 36%),
+    radial-gradient(circle at 92% 88%, rgba(251, 207, 232, 0.36), transparent 38%),
+    radial-gradient(circle at 88% 14%, rgba(186, 230, 253, 0.34), transparent 32%),
+    radial-gradient(rgba(44, 44, 44, 0.06) 1.25px, transparent 1.25px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px;
+  background-attachment: fixed;
 }
 
 /* Typography & Surface Utilities */
@@ -44,8 +46,16 @@ body {
   font-family: var(--font-permanent-marker), cursive;
 }
 
+.font-heading {
+  font-family: var(--font-heading), system-ui, sans-serif;
+}
+
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 .bg-paper {
-  background-color: var(--background);
+  background-color: var(--paper);
 }
 
 .bg-paper-warm {
@@ -71,25 +81,25 @@ body {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-/* Sketchy Border */
+/* Crisp Ink-Frame Cards (replaces SVG feDisplacementMap clipping) */
 
+.sketch-card,
 .sketchy-border {
-  border-color: var(--sketch-dark);
-  border-radius: 12px;
-  position: relative;
+  border: 2.5px solid var(--sketch-dark);
+  border-radius: 16px;
+  box-shadow: 4px 4px 0px var(--sketch-dark);
 }
 
-.sketchy-border::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 3px solid;
-  border-color: inherit;
-  border-radius: inherit;
-  /* Apply rough paper filter only to the border pseudo-element, never inner text/icons */
-  filter: url(#rough-paper);
-  pointer-events: none;
-  z-index: 1;
+.sketch-shadow-sm {
+  box-shadow: 3px 3px 0px var(--sketch-dark);
+}
+
+.sketch-shadow-md {
+  box-shadow: 4px 4px 0px var(--sketch-dark);
+}
+
+.sketch-shadow-lg {
+  box-shadow: 6px 6px 0px var(--sketch-dark);
 }
 
 /* Unified #2C2C2C Ink-Press Button Physics */
@@ -118,33 +128,33 @@ body {
 
 .doodle-button {
   background: var(--peach);
-  border: 3px solid var(--sketch-dark);
+  border: 2.5px solid var(--sketch-dark);
+  border-radius: 12px;
   padding: 12px 24px;
   cursor: pointer;
   position: relative;
-  transform: rotate(-1deg);
   box-shadow: 4px 4px 0px var(--sketch-dark);
   transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
-  font-family: var(--font-permanent-marker), cursive;
-  font-size: 1.25rem;
-  text-transform: uppercase;
+  font-family: var(--font-heading), system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1.125rem;
 }
 
 .doodle-button:hover:not(:disabled) {
-  transform: rotate(0deg) translateY(-2px);
-  box-shadow: 6px 6px 0px var(--sketch-dark);
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px var(--sketch-dark);
 }
 
 .doodle-button:active:not(:disabled) {
-  transform: rotate(1deg) translateY(0px);
-  box-shadow: 2px 2px 0px var(--sketch-dark);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px var(--sketch-dark);
 }
 
 /* Animations */
 
 @keyframes wobble {
-  0%, 100% { transform: rotate(-2deg); }
-  50% { transform: rotate(2deg); }
+  0%, 100% { transform: rotate(-1.5deg); }
+  50% { transform: rotate(1.5deg); }
 }
 
 .animate-wobble {
@@ -166,12 +176,11 @@ body {
 }
 
 .animate-fade-in {
-  animation: fade-in 0.2s ease-out;
+  animation: fade-in 0.18s ease-out;
 }
 
 .scribble-divider {
   height: 8px;
-  /* Simple CSS scribble replacement if SVG fails to load */
   background: linear-gradient(45deg, transparent 45%, var(--sketch-dark) 45%, var(--sketch-dark) 55%, transparent 55%);
   background-size: 20px 20px;
   margin: 20px 0;

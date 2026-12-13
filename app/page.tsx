@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { ArrowRight, Palette, Pencil, Sparkles, Trophy, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { COLORS } from './design_system';
 import { validateDisplayName } from './_lib/gameUtils';
@@ -17,17 +18,43 @@ import logger from './_lib/logger';
 const STORAGE_KEY_NAME = 'doodleparty_name';
 const STORAGE_KEY_AVATAR = 'doodleparty_avatar';
 
+/**
+ * Extracts a normalized room code from either a raw code or a pasted invite URL.
+ */
+function extractRoomCode(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+
+  const queryMatch = trimmed.match(/[?&]code=([A-Za-z0-9]+)/i);
+  if (queryMatch?.[1]) {
+    return queryMatch[1].toUpperCase().slice(0, GAME_LIMITS.ROOM_CODE_LENGTH);
+  }
+
+  const pathMatch = trimmed.match(/\/room\/([A-Za-z0-9]{4,12})(?:[/?#]|$)/i);
+  if (pathMatch?.[1]) {
+    return pathMatch[1].toUpperCase().slice(0, GAME_LIMITS.ROOM_CODE_LENGTH);
+  }
+
+  return trimmed
+    .replace(/[^A-Za-z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, GAME_LIMITS.ROOM_CODE_LENGTH);
+}
+
 export default function Home() {
   const router = useRouter();
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
-  useAudio();
+  const [showStats, setShowStats] = useState(false);
+  const { playSound } = useAudio();
   const toast = useToast();
-  // LAZY INITIALIZATION: Read from localStorage immediately to prevent flash/race conditions
+
+  // Lazy initialization: read from localStorage immediately to prevent flash/race conditions
   const [avatar, setAvatar] = useState<AvatarConfig>(() => {
     if (typeof window === 'undefined') return defaultAvatarConfig();
     try {
@@ -47,7 +74,7 @@ export default function Home() {
     if (savedName) setName(savedName);
   }, []);
 
-  // Save name when it changes (debounced effect)
+  // Save name when it changes
   useEffect(() => {
     if (name.trim()) {
       localStorage.setItem(STORAGE_KEY_NAME, name);
@@ -61,25 +88,28 @@ export default function Home() {
     }
   }, [avatar]);
 
+  const focusNameWithError = (message: string) => {
+    setNameError(message);
+    nameInputRef.current?.focus();
+  };
+
   const createRoom = async () => {
-    // Validate name
     const validation = validateDisplayName(name);
     if (!validation.isValid) {
-      setNameError(validation.error || 'Invalid name');
+      focusNameWithError(validation.error || 'Invalid name');
       return;
     }
     setNameError(null);
     setLoading(true);
+    playSound('click');
 
     logger.info(`Creating party for host: ${name}`, { context: 'room' });
 
     try {
-      // Ensure avatar has valid data
       const playerAvatar = (avatar?.style && avatar?.seed)
         ? avatar
         : { style: 'adventurer', seed: 'default' };
 
-      // 1. Create Room with default or saved settings
       let initialSettings = DEFAULT_SETTINGS;
       if (typeof window !== 'undefined') {
         const savedSettings = localStorage.getItem('doodleparty_settings');
@@ -110,12 +140,11 @@ export default function Home() {
 
       logger.room.created(roomCode, room.id);
 
-      // 2. Create Host Player with selected avatar
       const { data: player, error: playerError } = await supabase
         .from('players')
         .insert({
           room_id: room.id,
-          display_name: name,
+          display_name: name.trim(),
           is_host: true,
           is_connected: true,
           score: 0,
@@ -132,201 +161,306 @@ export default function Home() {
 
       logger.player.connected(name, player.id);
 
-      // 3. Store Player ID (session) and Redirect
       localStorage.setItem(`player_id_${room.id}`, player.id);
 
       logger.success(`Redirecting to party ${roomCode}`, { context: 'room' });
       router.push(`/room/${room.id}`);
-      // NOTE: Do NOT set loading(false) here. 
-      // We want the button to stay "Creating..." until the page unmounts/redirects.
-      // If we flip it back, the user sees a "success flash" and might click again.
     } catch (e: unknown) {
-      const err = e as { message?: string; code?: string; details?: string };
+      const err = e as { message?: string };
       logger.room.error('Create party failed', e);
       toast.error(`Error creating party: ${err?.message || 'Unknown error'}. Please try again.`);
-      setLoading(false); // Only reset on error
+      setLoading(false);
     }
   };
 
+  const joinRoom = async () => {
+    const normalizedCode = extractRoomCode(joinCode);
+    if (!normalizedCode || normalizedCode.length < GAME_LIMITS.ROOM_CODE_LENGTH) {
+      setJoinError(`Enter a ${GAME_LIMITS.ROOM_CODE_LENGTH}-character code or invite link`);
+      return;
+    }
 
+    const validation = validateDisplayName(name);
+    if (!validation.isValid) {
+      focusNameWithError(validation.error || 'Enter your name first!');
+      return;
+    }
 
-  const [showStats, setShowStats] = useState(false);
+    setNameError(null);
+    setJoining(true);
+    setJoinError(null);
+    playSound('click');
+
+    try {
+      const { data: room, error } = await supabase
+        .from('rooms')
+        .select('id')
+        .eq('room_code', normalizedCode)
+        .single();
+
+      if (error) {
+        if (error.code === 'PGRST116') {
+          setJoinError('No party found for that code.');
+        } else {
+          logger.room.error('Join room failed', error);
+          setJoinError('Connection error. Please try again.');
+          toast.error('Could not connect to server. Please try again.');
+        }
+        setJoining(false);
+        return;
+      }
+
+      if (!room) {
+        setJoinError('No party found for that code.');
+        setJoining(false);
+        return;
+      }
+
+      localStorage.setItem('pending_player_name', name.trim());
+      localStorage.setItem('pending_player_avatar', JSON.stringify(avatar));
+      router.push(`/room/${room.id}`);
+    } catch (e) {
+      logger.room.error('Join room network error', e);
+      setJoinError('Network error. Please try again.');
+      toast.error('Network error. Check your connection and try again.');
+      setJoining(false);
+    }
+  };
+
+  const hasName = name.trim().length >= GAME_LIMITS.MIN_NAME_LENGTH;
 
   return (
-    <main className="flex min-h-dvh flex-col justify-between p-4 pt-safe pb-safe relative overflow-x-hidden">
-      {/* Decorative Blobs */}
-      <div className="pointer-events-none fixed top-10 left-10 w-40 h-40 bg-yellow-200 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-wobble" />
-      <div className="pointer-events-none fixed bottom-10 right-10 w-40 h-40 bg-pink-200 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-wobble" style={{ animationDelay: '1s' }} />
+    <main className="flex min-h-dvh flex-col justify-between px-4 py-4 sm:px-6 sm:py-5 pt-safe pb-safe relative overflow-x-hidden">
+      {/* Full-Width Top Bar */}
+      <header className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3 z-20 shrink-0">
+        <div className="inline-flex items-center gap-2 bg-paper px-3.5 py-2 rounded-full border-2 border-[#2C2C2C] sketch-shadow-sm">
+          <span className="w-6 h-6 rounded-full bg-yellow-300 border-[1.5px] border-[#2C2C2C] flex items-center justify-center">
+            <Pencil className="w-3.5 h-3.5 text-[#2C2C2C] stroke-[2.5]" />
+          </span>
+          <span className="font-heading font-bold text-sm sm:text-base text-[#2C2C2C] tracking-tight">
+            Doodle Party
+          </span>
+        </div>
 
-      {/* Top Chrome (Flow-based so it never overlaps card) */}
-      <header className="w-full max-w-2xl mx-auto flex items-center justify-between z-20 shrink-0 pb-2">
-        <button
-          onClick={() => setShowStats(true)}
-          className="w-10 h-10 flex items-center justify-center bg-white/95 backdrop-blur-sm border-2 border-[#2C2C2C] rounded-full shadow-[2px_2px_0px_#2C2C2C] hover:scale-105 active:scale-95 transition-transform"
-          title="My Profile"
-          aria-label="Open Profile"
-        >
-          <span className="text-xl">👤</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              playSound('click');
+              setShowStats(true);
+            }}
+            className="h-10 px-3.5 flex items-center gap-2 bg-paper text-[#2C2C2C] rounded-full ink-press font-heading font-semibold text-sm cursor-pointer"
+            title="Career Stats"
+            aria-label="Open Career Stats"
+          >
+            <Trophy className="w-4 h-4 text-amber-500 stroke-[2.5]" />
+            <span>Stats</span>
+          </button>
 
-        <GlobalControls />
+          <GlobalControls />
+        </div>
       </header>
 
       <ProfileStatsModal isOpen={showStats} onClose={() => setShowStats(false)} />
 
-      {/* Main Card */}
-      <div className="z-10 my-auto py-2 w-full max-w-2xl mx-auto">
-        <div className="sketchy-border bg-white p-5 sm:p-8 md:p-10 w-full shadow-[8px_8px_0px_#2C2C2C]">
-          {/* Header */}
-          <div className="text-center mb-6 sm:mb-8">
+      {/* Center Stage: Hero + 12-Col Studio Card */}
+      <div className="z-10 my-auto py-4 sm:py-6 w-full max-w-5xl mx-auto flex flex-col gap-5 sm:gap-6">
+        {/* Hero Header */}
+        <div className="text-center">
+          <div className="inline-block relative">
             <h1
-              className="font-display leading-none mb-2 animate-wobble"
+              className="font-display leading-none tracking-tight select-none"
               style={{ fontSize: 'var(--text-fluid-hero)', color: COLORS.palette.red }}
             >
               Doodle Party
             </h1>
-            <p className="text-base sm:text-xl text-[#666666] font-display transform -rotate-1">
-              Draw • Guess • Win!
-            </p>
+            <svg
+              viewBox="0 0 280 18"
+              className="w-48 sm:w-64 h-3.5 mx-auto mt-1 text-[#2C2C2C]"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 11C58 4 134 3 276 9"
+                stroke="#FACC15"
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+              <path
+                d="M8 13C72 6 150 5 272 11"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+            </svg>
           </div>
+          <p className="mt-1.5 text-sm sm:text-lg font-heading font-semibold text-[#666666]">
+            Draw • Guess • Laugh Together
+          </p>
+        </div>
 
-          {/* Two Column Layout */}
-          <div className="flex flex-col md:flex-row items-stretch gap-6 md:gap-0">
-            {/* Left: Avatar */}
-            <div className="flex-1 flex flex-col items-center justify-center py-2 sm:py-4 md:pr-8 md:border-r-2 md:border-[#E8E0CF]">
-              <label className="block text-sm font-bold mb-3 text-center text-[#2C2C2C]">Choose Your Avatar</label>
-              <AvatarSelector value={avatar} onChange={handleAvatarChange} size={90} />
-            </div>
+        {/* Main 12-Column Studio Card */}
+        <section className="sketch-card sketch-shadow-lg bg-paper p-5 sm:p-7 md:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
+            {/* Left (5 cols): Identity Studio */}
+            <div className="lg:col-span-5 flex flex-col justify-between gap-5 pb-6 lg:pb-0 lg:pr-8 border-b-2 lg:border-b-0 lg:border-r-2 border-[#E8E0CF]">
+              <div className="flex flex-col items-center">
+                <span className="text-xs font-heading font-bold uppercase tracking-wider text-[#666666] mb-3">
+                  Your Artist Identity
+                </span>
+                <AvatarSelector value={avatar} onChange={handleAvatarChange} size={88} />
+              </div>
 
-            {/* Right: Form */}
-            <div className="flex-1 flex flex-col justify-center gap-4 md:pl-8">
-              {/* Name Input */}
               <div>
-                <label className="block text-sm font-bold mb-2 text-[#2C2C2C]">Your Name</label>
+                <label
+                  htmlFor="player-name-input"
+                  className="block text-sm font-heading font-bold mb-1.5 text-[#2C2C2C]"
+                >
+                  Display Name
+                </label>
                 <input
+                  id="player-name-input"
+                  ref={nameInputRef}
                   type="text"
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
                     setNameError(null);
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && hasName && !loading) {
+                      createRoom();
+                    }
+                  }}
                   placeholder="e.g. Picasso"
-                  className={`w-full p-3 border-2 rounded-xl text-base sm:text-lg bg-paper focus:outline-none focus:ring-4 focus:ring-yellow-200 transition-all ${nameError ? 'border-red-500' : 'border-[#2C2C2C]'}`}
+                  className={`w-full px-3.5 py-2.5 border-2 rounded-xl text-base font-heading bg-paper-warm focus:bg-paper focus:outline-none focus:ring-4 focus:ring-yellow-300/70 transition-all ${
+                    nameError ? 'border-red-500' : 'border-[#2C2C2C]'
+                  }`}
                   maxLength={GAME_LIMITS.MAX_NAME_LENGTH}
                 />
-                {nameError && <p className="text-red-500 text-sm mt-1">{nameError}</p>}
+                {nameError ? (
+                  <p className="text-red-600 font-medium text-xs mt-1.5">{nameError}</p>
+                ) : (
+                  <p className="text-[#666666] text-xs mt-1.5">
+                    {!hasName ? 'Pick a name so friends know who is drawing.' : 'Ready to sketch!'}
+                  </p>
+                )}
               </div>
+            </div>
 
-              {/* Create Party Button */}
-              <button
-                onClick={createRoom}
-                disabled={loading || !name.trim()}
-                className={`w-full py-3 px-5 text-lg font-display font-bold rounded-xl ink-press ${loading || !name.trim()
-                  ? 'bg-paper-muted text-[#666666]'
-                  : 'bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C]'
-                  }`}
-              >
-                {loading ? 'Creating...' : '🎨 Create Party'}
-              </button>
+            {/* Right (7 cols): Host & Join Action Cards */}
+            <div className="lg:col-span-7 flex flex-col justify-center gap-4">
+              {/* Host a Party Card (Butter Yellow) */}
+              <div className="rounded-2xl bg-[#FEF9C3] border-2 border-[#2C2C2C] sketch-shadow-sm p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <div>
+                    <h2 className="font-heading font-bold text-xl text-[#2C2C2C] flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-amber-600 stroke-[2.5]" />
+                      <span>Host a Party</span>
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#4A4A4A] mt-0.5">
+                      {DEFAULT_SETTINGS.rounds} rounds • {DEFAULT_SETTINGS.draw_time}s per turn • Up to {DEFAULT_SETTINGS.max_players} players
+                    </p>
+                  </div>
+                </div>
 
-              {/* Divider */}
-              <div className="flex items-center gap-3">
-                <div className="flex-1 h-px bg-[#E8E0CF]" />
-                <span className="text-[#666666] font-bold text-xs uppercase">or join</span>
-                <div className="flex-1 h-px bg-[#E8E0CF]" />
-              </div>
-
-              {/* Join Party */}
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={joinCode}
-                  onChange={(e) => {
-                    setJoinCode(e.target.value.toUpperCase());
-                    setJoinError(null);
-                  }}
-                  placeholder="PARTY CODE"
-                  className={`flex-1 min-w-0 p-3 border-2 rounded-xl font-mono tabular-nums text-base uppercase tracking-wider text-center bg-paper focus:outline-none focus:ring-4 focus:ring-blue-200 transition-all ${joinError ? 'border-red-500' : 'border-[#2C2C2C]'}`}
-                  maxLength={GAME_LIMITS.ROOM_CODE_LENGTH}
-                />
                 <button
-                  onClick={async () => {
-                    if (!joinCode || joinCode.length < GAME_LIMITS.ROOM_CODE_LENGTH) {
-                      setJoinError(`Enter ${GAME_LIMITS.ROOM_CODE_LENGTH}-character code`);
-                      return;
-                    }
-                    if (!name.trim()) {
-                      setNameError('Enter your name first!');
-                      return;
-                    }
-                    setJoining(true);
-                    setJoinError(null);
-
-                    try {
-                      const { data: room, error } = await supabase
-                        .from('rooms')
-                        .select('id')
-                        .eq('room_code', joinCode)
-                        .single();
-
-                      if (error) {
-                        if (error.code === 'PGRST116') {
-                          setJoinError('No party found for that code.');
-                        } else {
-                          logger.room.error('Join room failed', error);
-                          setJoinError('Connection error. Please try again.');
-                          toast.error('Could not connect to server. Please try again.');
-                        }
-                        setJoining(false);
-                        return;
-                      }
-
-                      if (!room) {
-                        setJoinError('No party found for that code.');
-                        setJoining(false);
-                        return;
-                      }
-
-                      localStorage.setItem('pending_player_name', name.trim());
-                      localStorage.setItem('pending_player_avatar', JSON.stringify(avatar));
-                      router.push(`/room/${room.id}`);
-                    } catch (e) {
-                      logger.room.error('Join room network error', e);
-                      setJoinError('Network error. Please try again.');
-                      toast.error('Network error. Check your connection and try again.');
-                      setJoining(false);
-                    }
-                  }}
-                  disabled={joining || joinCode.length < GAME_LIMITS.ROOM_CODE_LENGTH || !name.trim()}
-                  className={`px-5 py-3 rounded-xl font-display font-bold text-base shrink-0 ink-press ${joining || joinCode.length < GAME_LIMITS.ROOM_CODE_LENGTH || !name.trim()
-                    ? 'bg-paper-muted text-[#666666]'
-                    : 'bg-blue-300 hover:bg-blue-400 text-[#2C2C2C]'
-                    }`}
+                  type="button"
+                  onClick={createRoom}
+                  disabled={loading}
+                  className="w-full py-3 px-5 rounded-xl font-heading font-bold text-base sm:text-lg bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] ink-press flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {joining ? '...' : 'Join 🚀'}
+                  <Palette className="w-5 h-5 stroke-[2.5]" />
+                  <span>{loading ? 'Creating Party...' : 'Create Party'}</span>
                 </button>
               </div>
-              {joinError && <p className="text-red-500 text-sm text-center">{joinError}</p>}
+
+              {/* Join a Friend Card (Sky Blue) */}
+              <div className="rounded-2xl bg-[#E5F4FF] border-2 border-[#2C2C2C] sketch-shadow-sm p-4 sm:p-5">
+                <div className="mb-3">
+                  <h2 className="font-heading font-bold text-xl text-[#2C2C2C] flex items-center gap-2">
+                    <Users className="w-5 h-5 text-[#2563EB] stroke-[2.5]" />
+                    <span>Join a Friend</span>
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#4A4A4A] mt-0.5">
+                    Enter a {GAME_LIMITS.ROOM_CODE_LENGTH}-letter code or paste an invite link.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="text"
+                    value={joinCode}
+                    onChange={(e) => {
+                      setJoinCode(extractRoomCode(e.target.value));
+                      setJoinError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !joining) {
+                        joinRoom();
+                      }
+                    }}
+                    placeholder="ABC123 or invite URL"
+                    aria-label="Party code or invite link"
+                    className={`flex-1 min-w-0 px-3.5 py-2.5 border-2 rounded-xl font-mono font-bold tabular-nums text-base uppercase tracking-wider text-center sm:text-left bg-paper focus:outline-none focus:ring-4 focus:ring-blue-300/70 transition-all ${
+                      joinError ? 'border-red-500' : 'border-[#2C2C2C]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={joinRoom}
+                    disabled={joining}
+                    className="px-5 py-2.5 rounded-xl font-heading font-bold text-base bg-[#2563EB] hover:bg-[#1D4ED8] text-white ink-press shrink-0 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>{joining ? 'Joining...' : 'Join Party'}</span>
+                    <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+                </div>
+
+                {joinError && (
+                  <p className="text-red-600 font-medium text-xs mt-2">{joinError}</p>
+                )}
+                {!joinError && joinCode.length >= GAME_LIMITS.ROOM_CODE_LENGTH && !hasName && (
+                  <p className="text-[#2563EB] font-medium text-xs mt-2">
+                    Add your display name on the left, then press Enter or Join Party.
+                  </p>
+                )}
+              </div>
             </div>
           </div>
+        </section>
+
+        {/* Compact 3-Step How to Play Strip */}
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-xs sm:text-sm font-heading font-semibold text-[#2C2C2C]">
+          <span className="px-3.5 py-1.5 rounded-full bg-paper border-2 border-[#2C2C2C] sketch-shadow-sm">
+            1. Pick a Word
+          </span>
+          <span className="text-[#666666] font-bold" aria-hidden="true">→</span>
+          <span className="px-3.5 py-1.5 rounded-full bg-[#FFF4E5] border-2 border-[#2C2C2C] sketch-shadow-sm">
+            2. Sketch Fast
+          </span>
+          <span className="text-[#666666] font-bold" aria-hidden="true">→</span>
+          <span className="px-3.5 py-1.5 rounded-full bg-[#F0FFE5] border-2 border-[#2C2C2C] sketch-shadow-sm">
+            3. Guess &amp; Win
+          </span>
         </div>
       </div>
 
-      {/* Bottom Chrome (Flow-based so it never overlaps card or keyboard) */}
-      <footer className="z-20 flex justify-center pt-3 shrink-0">
-        <div className="font-bold text-sm sm:text-base flex items-center gap-2 bg-white/90 backdrop-blur px-4 py-2 rounded-full border-2 border-[#2C2C2C] shadow-[4px_4px_0px_#2C2C2C] hover:scale-105 transition-transform">
+      {/* Clean Footer Credit */}
+      <footer className="z-20 flex justify-center pt-2 shrink-0">
+        <div className="font-heading font-semibold text-xs sm:text-sm flex items-center gap-1.5 bg-paper px-4 py-1.5 rounded-full border-2 border-[#2C2C2C] sketch-shadow-sm text-[#2C2C2C]">
           <span>Made with ❤️ by</span>
           <a
             href="https://www.instagram.com/hemant._.ai/"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 text-pink-600 hover:text-pink-500"
+            className="inline-flex items-center gap-1 text-pink-600 hover:text-pink-500 font-bold"
           >
             <span>Hemant</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
-              <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
-              <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+              <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+              <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
             </svg>
           </a>
         </div>

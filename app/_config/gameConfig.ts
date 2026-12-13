@@ -61,10 +61,10 @@ export const SETTINGS_OPTIONS = {
     MAX_PLAYERS: [2, 4, 6, 8, 10, 12, 16] as const,
     WORD_COUNT: [2, 3, 4, 5] as const,
     GAME_MODES: [
-        { value: 'classic', label: '🎨 Classic', desc: 'Standard drawing & guessing' },
-        { value: 'speed', label: '⚡ Speed', desc: 'Faster turns, more pressure!' },
-        { value: 'relay', label: '🔄 Relay', desc: 'Pass the drawing between players' },
-    ] as { value: GameMode; label: string; desc: string }[],
+        { value: 'classic', label: '🎨 Classic', desc: 'Standard drawing & guessing fun!', badgeLabel: 'Standard' },
+        { value: 'speed', label: '⚡ Speed Draw', desc: 'Half the time, 1.5x the points!', badgeLabel: '1.5× Points' },
+        { value: 'relay', label: '🔄 Relay Draw', desc: 'Pass the drawing to teammates!', badgeLabel: '3-Player Pass' },
+    ] as { value: GameMode; label: string; desc: string; badgeLabel: string }[],
 } as const;
 
 export const DEFAULT_SETTINGS: RoomSettings = {

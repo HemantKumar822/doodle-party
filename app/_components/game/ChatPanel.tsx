@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef, useEffect } from 'react';
+import { CheckCircle2, Eye, Flame, MessageCircle, Pencil, Send, X } from 'lucide-react';
 import { GAME_LIMITS } from '@/app/_config/gameConfig';
 
 interface Message {
@@ -14,6 +15,7 @@ interface ChatPanelProps {
     messages: Message[];
     isDrawer: boolean;
     isSpectator?: boolean;
+    hasGuessedCorrectly?: boolean;
     guess: string;
     onGuessChange: (value: string) => void;
     onSubmitGuess: (e: React.FormEvent) => void;
@@ -33,6 +35,7 @@ function ChatPanel({
     messages,
     isDrawer,
     isSpectator = false,
+    hasGuessedCorrectly = false,
     guess,
     onGuessChange,
     onSubmitGuess,
@@ -57,55 +60,96 @@ function ChatPanel({
     const renderMessages = () => {
         if (messages.length === 0) {
             return (
-                <div className="text-center text-[#666666] py-8">
-                    <p className="text-2xl mb-2">💬</p>
-                    <p className="text-sm">No guesses yet...</p>
+                <div className="text-center text-[#666666] py-8 flex flex-col items-center gap-2">
+                    <MessageCircle className="w-7 h-7 stroke-[2] text-[#A1A1AA]" />
+                    <p className="text-sm font-heading">No guesses yet...</p>
                 </div>
             );
         }
 
-        return messages.map((m, i) => (
-            <div
-                key={m.id || i}
-                className={`text-sm px-1.5 py-0.5 rounded ${m.is_correct
-                    ? 'text-green-700 font-bold bg-green-50'
-                    : 'text-[#2C2C2C]'
-                    }`}
-            >
-                <span className="font-semibold">{m.name}: </span>
-                {m.is_correct ? (
-                    <span>🎉 Guessed correctly!</span>
-                ) : (
+        return messages.map((m, i) => {
+            const isCloseMatch = Boolean(m.id?.startsWith('close-'));
+
+            if (m.is_correct) {
+                return (
+                    <div
+                        key={m.id || i}
+                        className="text-sm px-2.5 py-1.5 rounded-xl bg-[#F0FFE5] border-2 border-green-500 text-green-900 font-semibold flex items-center gap-1.5"
+                    >
+                        <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0 stroke-[2.5]" />
+                        <span className="truncate">
+                            <span className="font-heading font-bold">{m.name}</span> guessed correctly!
+                        </span>
+                    </div>
+                );
+            }
+
+            if (isCloseMatch) {
+                return (
+                    <div
+                        key={m.id || i}
+                        className="text-sm px-2.5 py-1.5 rounded-xl bg-[#FFF4E5] border-2 border-amber-400 text-amber-900 font-semibold flex items-center gap-1.5"
+                    >
+                        <Flame className="w-4 h-4 text-amber-600 shrink-0 stroke-[2.5]" />
+                        <span className="break-words">{m.guess_text}</span>
+                    </div>
+                );
+            }
+
+            return (
+                <div
+                    key={m.id || i}
+                    className="text-sm px-2.5 py-1.5 rounded-xl bg-paper-warm border border-[#E8E0CF] text-[#2C2C2C]"
+                >
+                    <span className="font-heading font-bold">{m.name}: </span>
                     <span className="break-words">{m.guess_text}</span>
-                )}
-            </div>
-        ));
+                </div>
+            );
+        });
     };
 
     const renderInput = (compact: boolean) => {
         if (isSpectator) {
             return (
-                <div className="p-2.5 border-t-2 border-dashed border-purple-300 font-bold text-center text-xs sm:text-sm text-purple-700 bg-purple-50">
-                    👀 Spectator Mode — Watch only
+                <div className="p-2.5 border-t-2 border-dashed border-purple-300 font-heading font-bold text-center text-xs sm:text-sm text-purple-700 bg-purple-50 flex items-center justify-center gap-1.5">
+                    <Eye className="w-4 h-4 stroke-[2.5]" />
+                    <span>Spectator Mode — Watch only</span>
                 </div>
             );
         }
 
         if (isDrawer) {
             return (
-                <div className="p-2.5 border-t-2 border-dashed border-[#D9D0BE] font-bold text-center text-xs sm:text-sm text-[#666666] bg-paper-warm">
-                    ✏️ You are drawing!
+                <div className="p-2.5 border-t-2 border-dashed border-[#D9D0BE] font-heading font-bold text-center text-xs sm:text-sm text-[#666666] bg-paper-warm flex items-center justify-center gap-1.5">
+                    <Pencil className="w-4 h-4 stroke-[2.5]" />
+                    <span>You are drawing!</span>
                 </div>
             );
         }
 
+        if (hasGuessedCorrectly) {
+            return (
+                <div className="p-2.5 border-t-2 border-[#2C2C2C] font-heading font-bold text-center text-xs sm:text-sm text-green-800 bg-[#F0FFE5]">
+                    🎉 You got it!
+                </div>
+            );
+        }
+
+        const isEmpty = !guess.trim();
+
         return (
             <form
                 onSubmit={onSubmitGuess}
-                className={`flex gap-2 items-center shrink-0 ${compact ? 'p-2 bg-white border-t-2 border-[#2C2C2C]' : 'p-3 border-t-2 border-dashed border-[#D9D0BE] bg-paper-warm'}`}
+                className={`flex gap-2 items-center shrink-0 ${
+                    compact
+                        ? 'p-1.5 bg-paper'
+                        : 'p-3 border-t-2 border-dashed border-[#D9D0BE] bg-paper-warm'
+                }`}
             >
                 <input
-                    className="flex-1 min-w-0 border-2 border-[#2C2C2C] rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-4 focus:ring-yellow-200 transition-all"
+                    className={`flex-1 min-w-0 border-2 border-[#2C2C2C] rounded-xl text-sm bg-paper focus:outline-none focus:ring-4 focus:ring-yellow-300/70 transition-all ${
+                        compact ? 'px-2.5 py-1.5' : 'px-3 py-2'
+                    }`}
                     placeholder="Type a guess..."
                     value={guess}
                     onChange={e => onGuessChange(e.target.value)}
@@ -114,10 +158,18 @@ function ChatPanel({
                 />
                 <button
                     type="submit"
-                    className="py-2 px-4 text-sm font-display font-bold bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] rounded-lg shrink-0 ink-press"
+                    disabled={isEmpty}
+                    className={`inline-flex items-center justify-center gap-1.5 font-heading font-bold text-sm rounded-xl shrink-0 ink-press cursor-pointer ${
+                        compact ? 'py-1.5 px-3' : 'py-2 px-3.5'
+                    } ${
+                        isEmpty
+                            ? 'bg-paper-muted text-[#666666]'
+                            : 'bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C]'
+                    }`}
                     aria-label="Send guess"
                 >
-                    Send
+                    <Send className="w-4 h-4 stroke-[2.5]" />
+                    <span className="hidden sm:inline">Send</span>
                 </button>
             </form>
         );
@@ -125,7 +177,7 @@ function ChatPanel({
 
     if (embedded) {
         return (
-            <div className="flex flex-col flex-1 min-h-0 bg-white">
+            <div className="flex flex-col flex-1 min-h-0 bg-paper">
                 <div
                     className="flex-1 overflow-y-auto p-2.5 space-y-1.5 bg-paper"
                     ref={desktopChatRef}
@@ -142,22 +194,24 @@ function ChatPanel({
     return (
         <>
             {/* Mobile (<768px): Drawer + Persistent Bottom Bar */}
-            <div className="md:hidden shrink-0 z-30 bg-white pb-safe">
+            <div className="md:hidden shrink-0 z-30 bg-paper pb-safe">
                 {/* Expandable Chat History Drawer */}
                 {isOpen && (
                     <div className="fixed inset-x-0 bottom-[56px] pb-safe z-40 px-2">
-                        <div className="bg-white border-2 border-[#2C2C2C] rounded-t-xl shadow-[0_-4px_16px_rgba(44,44,44,0.18)] flex flex-col max-h-[45dvh]">
-                            <div className="flex items-center justify-between px-3 py-2 border-b-2 border-[#E8E0CF] bg-paper-warm rounded-t-xl">
-                                <span className="font-display font-bold text-sm text-[#2C2C2C]">
-                                    💬 Chat History ({messages.length})
+                        <div className="bg-paper border-2 border-[#2C2C2C] rounded-t-2xl shadow-[0_-4px_16px_rgba(44,44,44,0.18)] flex flex-col max-h-[45dvh]">
+                            <div className="flex items-center justify-between px-3 py-2 border-b-2 border-[#E8E0CF] bg-paper-warm rounded-t-2xl">
+                                <span className="font-heading font-bold text-sm text-[#2C2C2C] flex items-center gap-1.5">
+                                    <MessageCircle className="w-4 h-4 stroke-[2.5]" />
+                                    <span>Chat History ({messages.length})</span>
                                 </span>
                                 <button
                                     type="button"
                                     onClick={onToggle}
-                                    className="px-2 py-0.5 text-xs font-bold rounded border border-[#2C2C2C] bg-white hover:bg-paper-muted"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-heading font-bold rounded-lg border-2 border-[#2C2C2C] bg-paper hover:bg-paper-muted cursor-pointer"
                                     aria-label="Close chat history"
                                 >
-                                    Close ✕
+                                    <span>Close</span>
+                                    <X className="w-3.5 h-3.5 stroke-[2.5]" />
                                 </button>
                             </div>
                             <div
@@ -173,58 +227,33 @@ function ChatPanel({
                 )}
 
                 {/* Bottom Guess / Status Bar + Chat Drawer Toggle */}
-                <div className="flex items-stretch border-t-2 border-[#2C2C2C] bg-white">
+                <div className="flex items-stretch border-t-2 border-[#2C2C2C] bg-paper">
                     <button
                         type="button"
                         onClick={onToggle}
-                        className={`relative px-3 flex items-center justify-center gap-1 border-r-2 border-[#2C2C2C] font-bold text-xs shrink-0 transition-colors ${isOpen ? 'bg-yellow-200 text-[#2C2C2C]' : 'bg-paper-warm text-[#2C2C2C] hover:bg-paper-muted'
-                            }`}
+                        className={`relative px-3 flex items-center justify-center gap-1.5 border-r-2 border-[#2C2C2C] font-heading font-bold text-xs shrink-0 transition-colors cursor-pointer ${
+                            isOpen ? 'bg-yellow-200 text-[#2C2C2C]' : 'bg-paper-warm text-[#2C2C2C] hover:bg-paper-muted'
+                        }`}
                         aria-label={isOpen ? 'Hide chat history' : 'Show chat history'}
                         aria-expanded={isOpen}
                     >
-                        <span>💬</span>
+                        <MessageCircle className="w-4 h-4 stroke-[2.5]" />
                         <span className="hidden xs:inline">Chat</span>
                         {unreadCount > 0 && !isOpen && (
-                            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold tabular-nums flex items-center justify-center border border-[#2C2C2C]">
+                            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center border border-[#2C2C2C]">
                                 {unreadCount > 99 ? '99+' : unreadCount}
                             </span>
                         )}
                     </button>
 
                     <div className="flex-1 min-w-0">
-                        {isSpectator ? (
-                            <div className="p-2.5 text-center text-xs font-bold text-purple-700 bg-purple-50">
-                                👀 Spectator Mode — Watch only
-                            </div>
-                        ) : !isDrawer ? (
-                            <form onSubmit={onSubmitGuess} className="p-1.5 flex gap-1.5 items-center bg-white">
-                                <input
-                                    className="flex-1 min-w-0 border-2 border-[#2C2C2C] rounded-lg px-2.5 py-1.5 text-sm bg-paper focus:outline-none focus:ring-2 focus:ring-yellow-200"
-                                    placeholder="Type a guess..."
-                                    value={guess}
-                                    onChange={e => onGuessChange(e.target.value)}
-                                    maxLength={GAME_LIMITS.MAX_GUESS_LENGTH}
-                                    aria-label="Enter your guess"
-                                />
-                                <button
-                                    type="submit"
-                                    className="py-1.5 px-3.5 text-sm font-display font-bold bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] rounded-lg shrink-0 ink-press"
-                                    aria-label="Send"
-                                >
-                                    Send
-                                </button>
-                            </form>
-                        ) : (
-                            <div className="p-2.5 text-center text-xs font-bold text-[#666666] bg-paper-warm">
-                                ✏️ You are drawing!
-                            </div>
-                        )}
+                        {renderInput(true)}
                     </div>
                 </div>
             </div>
 
             {/* Wide (1024px+): Fixed Right Sidebar */}
-            <div className="hidden lg:flex lg:flex-col lg:w-80 lg:shrink-0 lg:sketchy-border lg:shadow-[4px_4px_0px_#2C2C2C] lg:bg-white lg:overflow-hidden">
+            <div className="hidden lg:flex lg:flex-col lg:w-80 lg:shrink-0 lg:sketch-card lg:bg-paper lg:overflow-hidden">
                 <div
                     className="flex-1 overflow-y-auto p-3 space-y-1.5 bg-paper"
                     ref={desktopChatRef}

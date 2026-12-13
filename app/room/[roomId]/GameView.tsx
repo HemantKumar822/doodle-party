@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Award, Clock, Crown, Home, MessageCircle, Play, RotateCcw, Trophy, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Room, Player, Guess, GameStatus } from '@/app/_types/game';
 import {
@@ -24,6 +24,7 @@ import FloatingGuessStream from '@/app/_components/game/FloatingGuessStream';
 import ScoreboardOverlay from './ScoreboardOverlay';
 import GlobalControls from '@/app/_components/GlobalControls';
 import PlayerAvatar from '@/app/_components/ui/PlayerAvatar';
+import Button from '@/app/_components/ui/Button';
 import logger from '@/app/_lib/logger';
 import {
     GAME_MODE_CONFIG,
@@ -34,6 +35,7 @@ import {
     isRelayMode,
     getRelayDrawerIndex,
     getRelayDrawerId,
+    resolveNextDrawer,
 } from '@/app/_lib/gameModes';
 import { usePlayerStats } from '@/app/_hooks/usePlayerStats';
 
@@ -50,10 +52,12 @@ interface ChatMessage extends Guess {
 
 export default function GameView({ room, players, currentPlayerId }: GameViewProps) {
     const router = useRouter();
-    const { recordGame } = usePlayerStats();
+    const { recordGame, getStats } = usePlayerStats();
     const [hasRecordedStats, setHasRecordedStats] = useState(false);
     const [timeLeft, setTimeLeft] = useState(0);
     const [endedTurnAt, setEndedTurnAt] = useState<string | null>(null);
+    const [roundDoodleDataUrl, setRoundDoodleDataUrl] = useState<string | null>(null);
+    const [turnStartScores, setTurnStartScores] = useState<Record<string, number>>({});
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [guess, setGuess] = useState('');
     const [closeMatchNotice, setCloseMatchNotice] = useState<string | null>(null);
@@ -85,6 +89,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
     const canvasContainerRef = useRef<HTMLDivElement>(null);
     const attachedDrawChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
     const turnEndPlayedForRef = useRef<string | null>(null);
+    const capturedTurnEndRef = useRef<string | null>(null);
     const closeMatchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const currentPlayer = players.find(p => p.id === currentPlayerId);
@@ -220,6 +225,21 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
         return () => clearTimeout(t);
     }, [showBatonPassed]);
 
+    // Capture #doodle-canvas before turn reset
+    const captureRoundDoodle = useCallback((turnEndsAt: string) => {
+        if (capturedTurnEndRef.current === turnEndsAt) return;
+        capturedTurnEndRef.current = turnEndsAt;
+        const canvasEl = document.querySelector<HTMLCanvasElement>('#doodle-canvas')
+            || canvasContainerRef.current?.querySelector('canvas');
+        if (canvasEl) {
+            try {
+                setRoundDoodleDataUrl(canvasEl.toDataURL('image/png'));
+            } catch {
+                setRoundDoodleDataUrl(null);
+            }
+        }
+    }, []);
+
     // Timer Logic with sound effects + hints + turn-end detection
     useEffect(() => {
         if (!room.turn_ends_at) {
@@ -239,6 +259,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             setTimeLeft(left);
 
             if (now >= end || (room.current_word && left === 0)) {
+                captureRoundDoodle(turnEndsAt);
                 setEndedTurnAt(turnEndsAt);
                 if (turnEndPlayedForRef.current !== turnEndsAt) {
                     turnEndPlayedForRef.current = turnEndsAt;
@@ -287,7 +308,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             clearTimeout(immediateId);
             clearInterval(interval);
         };
-    }, [room.turn_ends_at, room.settings, room.current_word, gameMode, playSound]);
+    }, [room.turn_ends_at, room.settings, room.current_word, gameMode, playSound, captureRoundDoodle]);
 
     // DRAWER CHECK: If current drawer goes offline OR leaves during active turn
     useEffect(() => {
@@ -544,6 +565,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
 
             if (now >= end) {
                 if (endedTurnAtRef.current !== turnEndsAt) {
+                    captureRoundDoodle(turnEndsAt);
                     setEndedTurnAt(turnEndsAt);
                     if (turnEndPlayedForRef.current !== turnEndsAt) {
                         turnEndPlayedForRef.current = turnEndsAt;
@@ -564,7 +586,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             worker.postMessage('stop');
             worker.terminate();
         };
-    }, [isHost, room.status, playSound, advanceTurnSafely, gameMode]);
+    }, [isHost, room.status, playSound, advanceTurnSafely, gameMode, captureRoundDoodle]);
 
     const selectWord = useCallback(async (word: string, difficulty: WordDifficulty) => {
         const activeRoom = roomRef.current;
@@ -711,11 +733,17 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
         checkExistingGuess();
     }, [room.id, room.current_word, room.word_selected_at, currentPlayerId, isDrawer, hasGuessedCorrectly]);
 
-    // Clear state when a new turn starts
+    // Clear state & snapshot turn-start scores when a new turn starts
     const lastTurnWordSelectedAt = useRef<string | null>(null);
     useEffect(() => {
         if (room.word_selected_at && room.word_selected_at !== lastTurnWordSelectedAt.current) {
             const t = setTimeout(() => {
+                const snapshot: Record<string, number> = {};
+                for (const p of playersRef.current) {
+                    snapshot[p.id] = p.score;
+                }
+                setTurnStartScores(snapshot);
+                setRoundDoodleDataUrl(null);
                 setMessages([]);
                 setUnreadChatCount(0);
                 setHasGuessedCorrectly(false);
@@ -885,10 +913,31 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
         });
     }, []);
 
+    const leaveRoom = useCallback(async () => {
+        await supabase.from('players').delete().eq('id', currentPlayerId);
+        localStorage.removeItem(`player_id_${room.id}`);
+        router.push('/');
+    }, [currentPlayerId, room.id, router]);
+
+    const roundDeltas = useMemo(() => {
+        const deltas: Record<string, number> = {};
+        for (const p of players) {
+            deltas[p.id] = Math.max(0, p.score - (turnStartScores[p.id] ?? 0));
+        }
+        return deltas;
+    }, [players, turnStartScores]);
+
     // Record stats when game finishes
     useEffect(() => {
         if (room.status === 'finished' && !hasRecordedStats && currentPlayer) {
-            const winner = [...players].sort((a, b) => b.score - a.score)[0];
+            const sortedForWinner = [...players].sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                const orderA = a.turn_order ?? Number.MAX_SAFE_INTEGER;
+                const orderB = b.turn_order ?? Number.MAX_SAFE_INTEGER;
+                if (orderA !== orderB) return orderA - orderB;
+                return a.joined_at.localeCompare(b.joined_at);
+            });
+            const winner = sortedForWinner[0];
             const isWinner = Boolean(winner && winner.id === currentPlayer.id);
 
             const t = setTimeout(() => {
@@ -904,12 +953,51 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
     }, [room.status, hasRecordedStats, currentPlayer, players, recordGame]);
 
     if (room.status === 'finished') {
-        const winner = [...players].sort((a, b) => b.score - a.score)[0];
+        const sortedStandings = [...players].sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            const orderA = a.turn_order ?? Number.MAX_SAFE_INTEGER;
+            const orderB = b.turn_order ?? Number.MAX_SAFE_INTEGER;
+            if (orderA !== orderB) return orderA - orderB;
+            return a.joined_at.localeCompare(b.joined_at);
+        });
 
-        const resetGame = async () => {
+        const firstPlace = sortedStandings[0];
+        const secondPlace = sortedStandings[1];
+        const thirdPlace = sortedStandings[2];
+        const restPlayers = sortedStandings.slice(3);
+        const careerStats = getStats();
+        const myScore = currentPlayer?.score ?? 0;
+        const margin = firstPlace && secondPlace ? firstPlace.score - secondPlace.score : 0;
+
+        const startRematch = async () => {
             if (!isHost) return;
-
             setLocalUsedWords(new Set());
+            const firstDrawer = [...eligiblePlayers].sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0))[0];
+
+            await supabase.from('players').update({
+                score: 0,
+                is_spectator: false,
+            }).eq('room_id', room.id);
+
+            await supabase.from('rooms').update({
+                status: 'playing',
+                current_round: 1,
+                current_drawer_index: firstDrawer?.turn_order ?? 0,
+                current_word: null,
+                turn_ends_at: null,
+                word_selected_at: null,
+                used_words: [],
+                updated_at: new Date().toISOString(),
+            }).eq('id', room.id);
+        };
+
+        const backToLobby = async () => {
+            if (!isHost) return;
+            setLocalUsedWords(new Set());
+
+            await supabase.from('players').update({
+                score: 0,
+            }).eq('room_id', room.id);
 
             await supabase.from('rooms').update({
                 status: 'waiting',
@@ -919,75 +1007,185 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                 turn_ends_at: null,
                 word_selected_at: null,
                 used_words: [],
+                updated_at: new Date().toISOString(),
             }).eq('id', room.id);
-
-            await supabase.from('players').update({
-                score: 0
-            }).eq('room_id', room.id);
         };
 
+        const podiumSlots = sortedStandings.length === 2
+            ? [
+                { player: secondPlace, place: 2, heightClass: 'min-h-[124px]', bgClass: 'bg-[#E5E7EB]', label: '2nd' },
+                { player: firstPlace, place: 1, heightClass: 'min-h-[156px]', bgClass: 'bg-[#FEF9C3]', label: '1st' },
+            ]
+            : [
+                { player: secondPlace, place: 2, heightClass: 'min-h-[124px]', bgClass: 'bg-[#E5E7EB]', label: '2nd' },
+                { player: firstPlace, place: 1, heightClass: 'min-h-[156px]', bgClass: 'bg-[#FEF9C3]', label: '1st' },
+                { player: thirdPlace, place: 3, heightClass: 'min-h-[104px]', bgClass: 'bg-[#FED7AA]', label: '3rd' },
+            ];
+
         return (
-            <div className="flex flex-col items-center justify-center min-h-dvh p-4 pt-safe pb-safe bg-paper pattern-grid-lg">
-                <div className="w-full max-w-md bg-white border-4 border-[#2C2C2C] shadow-[8px_8px_0px_#2C2C2C] p-6 sm:p-10 text-center animate-in fade-in zoom-in duration-300 rounded-xl relative">
-                    <div className="absolute -top-6 -left-6 text-4xl animate-bounce-slow" style={{ animationDelay: '0s' }}>🎈</div>
-                    <div className="absolute -top-6 -right-6 text-4xl animate-bounce-slow" style={{ animationDelay: '0.5s' }}>🎈</div>
-
-                    <h1 className="text-3xl sm:text-5xl font-display font-black mb-6 uppercase tracking-wider transform -rotate-1">
-                        Game Over!
-                    </h1>
-
-                    <div className="flex flex-col items-center mb-6">
-                        <div className="relative mb-4">
-                            <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-[#2C2C2C] overflow-hidden bg-paper-warm shadow-md">
-                                {winner && (
-                                    <PlayerAvatar
-                                        avatar={winner.avatar}
-                                        fallbackSeed={winner.id}
-                                        alt={winner.display_name}
-                                        size={128}
-                                    />
-                                )}
-                            </div>
-                            <div className="absolute -top-8 left-1/2 -translate-x-1/2 text-5xl sm:text-6xl filter drop-shadow-md animate-bounce">
-                                👑
-                            </div>
+            <div className="flex flex-col items-center justify-center min-h-dvh p-4 pt-safe pb-safe">
+                <div className="w-full max-w-2xl sketch-card sketch-shadow-lg bg-paper p-5 sm:p-8 text-center animate-fade-in">
+                    {/* Header */}
+                    <div className="mb-6">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-yellow-300 border-2 border-[#2C2C2C] text-xs font-heading font-bold uppercase tracking-wider mb-2">
+                            <Trophy className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>Final Results</span>
                         </div>
-
-                        <div className="text-lg sm:text-xl font-bold text-[#666666] mb-1">Winner</div>
-                        <div className="text-2xl sm:text-4xl font-display font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-500 to-orange-500 mb-2">
-                            {winner?.display_name || 'Nobody?'}
-                        </div>
-                        <div className="text-base sm:text-xl font-bold tabular-nums bg-[#2C2C2C] text-white px-4 py-1 rounded-full transform rotate-1">
-                            {winner?.score ?? 0} points
-                        </div>
+                        <h1 className="text-3xl sm:text-4xl font-display text-[#2C2C2C]">
+                            Winner Podium
+                        </h1>
+                        {room.current_word && (
+                            <p className="text-xs sm:text-sm text-[#666666] mt-1">
+                                Last word: <span className="font-mono font-bold uppercase text-[#2C2C2C]">{room.current_word}</span>
+                            </p>
+                        )}
                     </div>
 
-                    {room.current_word && (
-                        <div className="mb-6 px-4 py-2 rounded-xl bg-paper-warm border-2 border-[#2C2C2C]/20 text-sm font-semibold text-[#2C2C2C]">
-                            Last word: <span className="font-mono font-bold uppercase tracking-wider">{room.current_word}</span>
+                    {/* 3-Step (or 2-Step) Winner Podium */}
+                    <div className={`grid ${sortedStandings.length === 2 ? 'grid-cols-2 max-w-md mx-auto' : 'grid-cols-3'} gap-2.5 sm:gap-4 items-end mb-6`}>
+                        {podiumSlots.map(({ player, place, heightClass, bgClass, label }) => {
+                            if (!player) return <div key={place} />;
+                            const isFirst = place === 1;
+                            return (
+                                <div key={player.id} className="flex flex-col items-center">
+                                    <div className="relative mb-2">
+                                        {isFirst && (
+                                            <div className="w-7 h-7 rounded-full bg-yellow-300 border-2 border-[#2C2C2C] flex items-center justify-center mx-auto mb-1">
+                                                <Crown className="w-4 h-4 text-[#2C2C2C] stroke-[2.5]" />
+                                            </div>
+                                        )}
+                                        <div
+                                            className={`rounded-full border-[3px] border-[#2C2C2C] overflow-hidden bg-paper-warm sketch-shadow-sm ${
+                                                isFirst ? 'w-16 h-16 sm:w-20 sm:h-20' : 'w-12 h-12 sm:w-16 sm:h-16'
+                                            }`}
+                                        >
+                                            <PlayerAvatar
+                                                avatar={player.avatar}
+                                                fallbackSeed={player.id}
+                                                alt={player.display_name}
+                                                size={isFirst ? 80 : 64}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className={`w-full rounded-t-2xl border-2 border-[#2C2C2C] sketch-shadow-sm p-2.5 sm:p-3 flex flex-col items-center justify-between ${heightClass} ${bgClass}`}>
+                                        <span className="px-2 py-0.5 rounded-full bg-paper border border-[#2C2C2C] font-mono text-[11px] font-bold text-[#2C2C2C]">
+                                            {label}
+                                        </span>
+                                        <div className="w-full my-1">
+                                            <div className="font-heading font-bold text-xs sm:text-base text-[#2C2C2C] truncate">
+                                                {player.display_name}
+                                            </div>
+                                            <div className="font-mono font-bold text-xs sm:text-sm text-[#2C2C2C] tabular-nums">
+                                                {player.score} pts
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* Remaining Players (4th+) */}
+                    {restPlayers.length > 0 && (
+                        <div className="space-y-1.5 mb-5 text-left">
+                            {restPlayers.map((p, idx) => (
+                                <div
+                                    key={p.id}
+                                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-paper-warm border-2 border-[#2C2C2C] text-sm"
+                                >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="font-mono font-bold text-xs text-[#666666]">#{idx + 4}</span>
+                                        <span className="font-heading font-semibold text-[#2C2C2C] truncate">{p.display_name}</span>
+                                    </div>
+                                    <span className="font-mono font-bold text-[#2C2C2C] tabular-nums">{p.score} pts</span>
+                                </div>
+                            ))}
                         </div>
                     )}
 
-                    <div className="flex flex-col gap-3">
+                    {/* Stat-Backed Awards & Personal Career Delta */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6 text-left">
+                        <div className="p-3.5 rounded-xl bg-[#E5F4FF] border-2 border-[#2C2C2C]">
+                            <div className="flex items-center gap-1.5 font-heading font-bold text-xs uppercase tracking-wider text-[#2563EB] mb-1">
+                                <Award className="w-4 h-4 stroke-[2.5]" />
+                                <span>Match Highlights</span>
+                            </div>
+                            <div className="text-sm font-heading font-bold text-[#2C2C2C]">
+                                {firstPlace ? `${firstPlace.display_name} led with ${firstPlace.score} pts` : 'Match Complete'}
+                            </div>
+                            <div className="text-xs text-[#4A4A4A] mt-0.5">
+                                {secondPlace
+                                    ? margin === 0
+                                        ? `Tied at the top (${room.max_rounds} rounds)`
+                                        : `Won by ${margin} pts • ${room.max_rounds} rounds (${GAME_MODE_CONFIG[gameMode].name})`
+                                    : `${room.max_rounds} rounds (${GAME_MODE_CONFIG[gameMode].name})`}
+                            </div>
+                        </div>
+
+                        <div className="p-3.5 rounded-xl bg-[#F0FFE5] border-2 border-[#2C2C2C]">
+                            <div className="flex items-center gap-1.5 font-heading font-bold text-xs uppercase tracking-wider text-green-800 mb-1">
+                                <Trophy className="w-4 h-4 stroke-[2.5]" />
+                                <span>Your Career</span>
+                            </div>
+                            <div className="flex items-baseline gap-2">
+                                <span className="font-mono font-bold text-lg text-[#2C2C2C] tabular-nums">
+                                    +{myScore} pts
+                                </span>
+                                {myScore > 0 && myScore >= careerStats.bestScore && (
+                                    <span className="px-2 py-0.5 rounded-full bg-yellow-300 border border-[#2C2C2C] text-[10px] font-heading font-bold">
+                                        Personal Best!
+                                    </span>
+                                )}
+                            </div>
+                            <div className="text-xs font-mono text-[#4A4A4A] mt-0.5 tabular-nums">
+                                {careerStats.gamesPlayed} games • {careerStats.wins} wins • Best {careerStats.bestScore}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Host / Player Actions */}
+                    <div className="flex flex-col gap-2.5">
                         {isHost ? (
-                            <button
-                                onClick={resetGame}
-                                className="w-full bg-green-400 hover:bg-green-500 text-[#2C2C2C] font-display font-bold text-lg py-3 px-6 rounded-lg ink-press uppercase tracking-wide"
-                            >
-                                Play Again 🔄
-                            </button>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <Button
+                                    type="button"
+                                    variant="success"
+                                    size="lg"
+                                    onClick={startRematch}
+                                    className="flex items-center justify-center gap-2"
+                                >
+                                    <Play className="w-4 h-4 stroke-[2.5]" />
+                                    <span>Instant Rematch</span>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="primary"
+                                    size="lg"
+                                    onClick={backToLobby}
+                                    className="flex items-center justify-center gap-2"
+                                >
+                                    <RotateCcw className="w-4 h-4 stroke-[2.5]" />
+                                    <span>Back to Lobby</span>
+                                </Button>
+                            </div>
                         ) : (
-                            <div className="text-[#666666] font-bold mb-2 animate-pulse">
-                                Host is getting the party started...
+                            <div className="py-2 text-sm font-heading font-semibold text-[#666666] animate-pulse">
+                                Waiting for host to start a rematch or return to lobby...
                             </div>
                         )}
 
-                        <Link
-                            href="/"
-                            className="block w-full bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] font-display font-bold text-lg py-3 px-6 rounded-lg ink-press uppercase tracking-wide"
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="md"
+                            fullWidth
+                            onClick={leaveRoom}
+                            className="flex items-center justify-center gap-2"
                         >
-                            New Game 🏠
-                        </Link>
+                            <Home className="w-4 h-4 stroke-[2.5]" />
+                            <span>Leave to Home</span>
+                        </Button>
                     </div>
                 </div>
             </div>
@@ -996,15 +1194,16 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
 
     // Next up calculator (connected non-spectators only)
     const sortedEligible = [...eligiblePlayers].sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0));
-    const nextDrawer =
-        sortedEligible.find(p => (p.turn_order ?? 0) > room.current_drawer_index) ??
-        sortedEligible[0];
+    const hasNextDrawerInRound = sortedEligible.some(p => (p.turn_order ?? 0) > room.current_drawer_index);
+    const isFinalTurn = !hasNextDrawerInRound && room.current_round >= room.max_rounds;
+    const nextDrawer = resolveNextDrawer(players, room.current_drawer_index);
 
     // Isolate 1s timer re-renders from Canvas
+    const totalDrawTime = getEffectiveDrawTime(room.settings || DEFAULT_SETTINGS);
     const isTimeLow = timeLeft > 0 && timeLeft <= GAME_TIMERS.TIMER_WARN_THRESHOLD_SECONDS;
 
     return (
-        <div className="h-[100dvh] flex flex-col overflow-hidden bg-paper-warm lg:max-w-[1440px] lg:mx-auto lg:p-3">
+        <div className="h-[100dvh] flex flex-col overflow-hidden bg-transparent lg:max-w-[1440px] lg:mx-auto lg:p-3">
 
             {/* Top Bar */}
             <GameHeader
@@ -1012,7 +1211,9 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                 maxRounds={room.max_rounds}
                 currentWord={room.current_word}
                 timeLeft={timeLeft}
+                totalDrawTime={totalDrawTime}
                 isDrawer={isDrawer}
+                isSpectator={currentPlayer?.is_spectator}
                 hasGuessedCorrectly={hasGuessedCorrectly}
                 showScoreboard={showScoreboard}
                 revealedLetters={revealedLetters}
@@ -1022,12 +1223,8 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                 isChoosingWord={showWordModal}
             >
                 <GlobalControls
-                    onLeaveRoom={async () => {
-                        await supabase.from('players').delete().eq('id', currentPlayerId);
-                        localStorage.removeItem(`player_id_${room.id}`);
-                        router.push('/');
-                    }}
-                    className="!gap-0"
+                    onLeaveRoom={leaveRoom}
+                    className="!gap-1.5"
                 />
             </GameHeader>
 
@@ -1084,9 +1281,9 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                         </div>
                     )}
 
-                    {/* Close-match toast banner */}
+                    {/* Close-match toast banner (bottom-3 so it never collides with Baton Passed at top-3) */}
                     {closeMatchNotice && (
-                        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-amber-300 text-[#2C2C2C] border-2 border-[#2C2C2C] px-4 py-1.5 rounded-full font-bold text-sm shadow-[3px_3px_0px_#2C2C2C] animate-bounce pointer-events-none">
+                        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 bg-amber-300 text-[#2C2C2C] border-2 border-[#2C2C2C] px-4 py-1.5 rounded-full font-heading font-bold text-sm sketch-shadow-sm pointer-events-none">
                             🔥 Close! {closeMatchNotice}
                         </div>
                     )}
@@ -1106,6 +1303,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                         <WordSelector
                             words={wordChoices}
                             timeLeft={wordSelectionTime}
+                            totalTime={getWordSelectionTime(gameMode)}
                             onSelectWord={selectWord}
                         />
                     )}
@@ -1116,9 +1314,13 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                             players={players}
                             word={room.current_word || "???"}
                             nextDrawerName={nextDrawer?.display_name || "Next Player"}
+                            currentDrawerIndex={room.current_drawer_index}
                             gameMode={gameMode}
                             isHost={isHost || false}
                             isGameOver={false}
+                            isFinalTurn={isFinalTurn}
+                            roundDoodleDataUrl={roundDoodleDataUrl}
+                            roundDeltas={roundDeltas}
                             onContinue={async () => {
                                 if (isHost && room.turn_ends_at) {
                                     await advanceTurnSafely(room.turn_ends_at);
@@ -1130,16 +1332,21 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                     {/* Idle Warning Overlay */}
                     {showIdleWarning && (
                         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 animate-fade-in p-4">
-                            <div className="bg-white sketchy-border p-6 max-w-sm w-full text-center shadow-[8px_8px_0px_#2C2C2C]">
-                                <div className="text-5xl mb-3 animate-bounce">⏰</div>
-                                <h2 className="text-2xl font-bold mb-2 font-display text-orange-600">Are you still there?</h2>
-                                <p className="text-[#666666] mb-4">You&apos;ll be removed for inactivity in 1 minute</p>
-                                <button
+                            <div className="bg-paper sketch-card sketch-shadow-lg p-6 max-w-sm w-full text-center">
+                                <div className="w-12 h-12 rounded-full bg-orange-100 border-2 border-[#2C2C2C] flex items-center justify-center mx-auto mb-3">
+                                    <Clock className="w-6 h-6 text-orange-600 stroke-[2.5]" />
+                                </div>
+                                <h2 className="text-2xl font-heading font-bold mb-2 text-[#2C2C2C]">Are you still there?</h2>
+                                <p className="text-sm text-[#666666] mb-5">You&apos;ll be removed for inactivity in 1 minute.</p>
+                                <Button
+                                    type="button"
+                                    variant="success"
+                                    size="lg"
+                                    fullWidth
                                     onClick={resetActivity}
-                                    className="doodle-button w-full text-lg py-3 bg-green-400 hover:bg-green-500 font-bold"
                                 >
-                                    I&apos;m still here! 👋
-                                </button>
+                                    I&apos;m still here!
+                                </Button>
                             </div>
                         </div>
                     )}
@@ -1154,12 +1361,13 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                                 setTabletTab('chat');
                                 setUnreadChatCount(0);
                             }}
-                            className={`relative py-2 px-3 text-sm font-display font-bold border-r-2 border-[#2C2C2C] transition-colors ${tabletTab === 'chat' ? 'bg-yellow-200 text-[#2C2C2C]' : 'text-[#666666] hover:bg-paper-muted'
+                            className={`relative py-2 px-3 text-sm font-heading font-bold border-r-2 border-[#2C2C2C] transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${tabletTab === 'chat' ? 'bg-yellow-200 text-[#2C2C2C]' : 'text-[#666666] hover:bg-paper-muted'
                                 }`}
                         >
-                            💬 Chat
+                            <MessageCircle className="w-4 h-4 stroke-[2.5]" />
+                            <span>Chat</span>
                             {unreadChatCount > 0 && tabletTab !== 'chat' && (
-                                <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-sans font-bold tabular-nums">
+                                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-bold tabular-nums">
                                     {unreadChatCount > 99 ? '99+' : unreadChatCount}
                                 </span>
                             )}
@@ -1167,10 +1375,11 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                         <button
                             type="button"
                             onClick={() => setTabletTab('players')}
-                            className={`py-2 px-3 text-sm font-display font-bold tabular-nums transition-colors ${tabletTab === 'players' ? 'bg-yellow-200 text-[#2C2C2C]' : 'text-[#666666] hover:bg-paper-muted'
+                            className={`py-2 px-3 text-sm font-heading font-bold tabular-nums transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${tabletTab === 'players' ? 'bg-yellow-200 text-[#2C2C2C]' : 'text-[#666666] hover:bg-paper-muted'
                                 }`}
                         >
-                            👥 Players ({players.length})
+                            <Users className="w-4 h-4 stroke-[2.5]" />
+                            <span>Players ({players.length})</span>
                         </button>
                     </div>
 
@@ -1179,6 +1388,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                             messages={messages}
                             isDrawer={isDrawer}
                             isSpectator={currentPlayer?.is_spectator}
+                            hasGuessedCorrectly={hasGuessedCorrectly}
                             guess={guess}
                             onGuessChange={setGuess}
                             onSubmitGuess={sendGuess}
@@ -1204,6 +1414,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                         messages={messages}
                         isDrawer={isDrawer}
                         isSpectator={currentPlayer?.is_spectator}
+                        hasGuessedCorrectly={hasGuessedCorrectly}
                         guess={guess}
                         onGuessChange={setGuess}
                         onSubmitGuess={sendGuess}

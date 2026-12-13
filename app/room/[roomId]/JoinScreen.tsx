@@ -1,25 +1,103 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { validateDisplayName } from '@/app/_lib/gameUtils';
 import { DEFAULT_SETTINGS, GAME_LIMITS } from '@/app/_config/gameConfig';
+import { GAME_MODE_CONFIG } from '@/app/_lib/gameModes';
 import AvatarSelector, { AvatarConfig, defaultAvatarConfig } from '@/app/_components/AvatarSelector';
 import Button from '@/app/_components/ui/Button';
 import logger from '@/app/_lib/logger';
+import { Ticket, Users } from 'lucide-react';
+import { getPartyAvailability } from './partyAvailability';
+import type { GameStatus, RoomSettings } from '@/app/_types/game';
 
 interface JoinScreenProps {
     roomId: string;
     onJoin: (playerId: string) => void;
 }
 
+interface JoinPartyDetails {
+    room_code: string;
+    status: GameStatus;
+    settings: RoomSettings | null;
+    playerCount: number;
+}
+
 export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
     const [name, setName] = useState('');
     const [nameError, setNameError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
+    const [partyLoading, setPartyLoading] = useState(true);
+    const [party, setParty] = useState<JoinPartyDetails | null>(null);
     const [roomError, setRoomError] = useState<string | null>(null);
     const [showNameInput, setShowNameInput] = useState(false);
     const [avatar, setAvatar] = useState<AvatarConfig>(defaultAvatarConfig());
     const avatarRef = useRef<AvatarConfig>(avatar);
     const hasTriedAutoJoin = useRef(false);
+    const partyAvailability = party
+        ? getPartyAvailability(
+            party.status,
+            party.playerCount,
+            party.settings?.max_players || DEFAULT_SETTINGS.max_players
+        )
+        : null;
+
+    useEffect(() => {
+        let cancelled = false;
+        setPartyLoading(true);
+        setParty(null);
+        setRoomError(null);
+
+        const loadPartyDetails = async () => {
+            try {
+                const { data: room, error: roomFetchError } = await supabase
+                    .from('rooms')
+                    .select('settings, status, room_code')
+                    .eq('id', roomId)
+                    .single();
+
+                if (roomFetchError || !room) {
+                    if (!cancelled) {
+                        setRoomError('No party found for that code.');
+                        setShowNameInput(true);
+                    }
+                    return;
+                }
+
+                const { data: existingPlayers, error: playersFetchError } = await supabase
+                    .from('players')
+                    .select('turn_order')
+                    .eq('room_id', roomId);
+
+                if (playersFetchError) throw playersFetchError;
+
+                const details: JoinPartyDetails = {
+                    room_code: room.room_code,
+                    status: room.status,
+                    settings: room.settings,
+                    playerCount: existingPlayers?.length ?? 0,
+                };
+                if (cancelled) return;
+
+                setParty(details);
+                const availability = getPartyAvailability(
+                    details.status,
+                    details.playerCount,
+                    details.settings?.max_players || DEFAULT_SETTINGS.max_players
+                );
+                if (availability) setShowNameInput(true);
+            } catch (error) {
+                logger.room.error('Failed to load party details', error);
+                if (!cancelled) setRoomError('Could not load party details. Please try again.');
+            } finally {
+                if (!cancelled) setPartyLoading(false);
+            }
+        };
+
+        void loadPartyDetails();
+        return () => {
+            cancelled = true;
+        };
+    }, [roomId]);
 
     const handleAvatarChange = useCallback((config: AvatarConfig) => {
         setAvatar(config);
@@ -70,20 +148,18 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
             }
 
             const playerCount = existingPlayers?.length ?? 0;
-
-            // Check if party has ended (all players left)
-            if (playerCount === 0) {
-                logger.warn('Cannot join - party has ended (all players left)', { context: 'room' });
-                setRoomError('This party has ended! All players have left.');
-                setShowNameInput(true);
-                setLoading(false);
-                return;
-            }
-
             const maxPlayers = room.settings?.max_players || DEFAULT_SETTINGS.max_players;
-            if (playerCount >= maxPlayers) {
-                logger.warn(`Room full: ${playerCount}/${maxPlayers}`, { context: 'room' });
-                setRoomError('Party is full!');
+            const availability = getPartyAvailability(room.status, playerCount, maxPlayers);
+            setParty({
+                room_code: room.room_code,
+                status: room.status,
+                settings: room.settings,
+                playerCount,
+            });
+
+            if (availability) {
+                logger.warn(`Cannot join party: ${availability}`, { context: 'room' });
+                setRoomError(availability === 'full' ? 'Party is full!' : 'This party has ended!');
                 setShowNameInput(true);
                 setLoading(false);
                 return;
@@ -131,6 +207,11 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
             setLoading(false);
         }
     }, [roomId, onJoin]);
+
+    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        void joinRoom(name);
+    };
 
     // Check for pending data from home page and auto-join
     useEffect(() => {
@@ -201,21 +282,63 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                 Join the Party! 🎉
             </h1>
 
-            <div className="bg-white p-6 sm:p-8 sketchy-border max-w-md w-full relative z-10 shadow-[8px_8px_0px_#2C2C2C]">
+            <section className="max-w-md w-full mb-5 bg-white border-[2.5px] border-[#2C2C2C] rounded-2xl p-4 shadow-[6px_6px_0px_#2C2C2C]">
+                <div className="flex items-center gap-3 text-[#2C2C2C]">
+                    <Ticket aria-hidden="true" className="h-6 w-6 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#666666]">Live Party Ticket</p>
+                        {partyLoading ? (
+                            <p className="font-semibold">Checking party...</p>
+                        ) : party ? (
+                            <p className="font-bold">
+                                Party <span className="font-mono">#{party.room_code}</span>
+                                <span className="font-normal"> • {GAME_MODE_CONFIG[party.settings?.game_mode || 'classic'].name}</span>
+                                <span className="font-normal"> • {party.playerCount}/{party.settings?.max_players || DEFAULT_SETTINGS.max_players} players</span>
+                            </p>
+                        ) : (
+                            <p className="font-semibold">Party details unavailable</p>
+                        )}
+                    </div>
+                </div>
+
+                {party?.status === 'playing' && (
+                    <div className="mt-3 flex items-center gap-2 rounded-xl border-2 border-sky-300 bg-sky-50 px-3 py-2 text-sm font-bold text-sky-900">
+                        <Users aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        Round in progress — you&apos;ll watch this round, then jump in!
+                    </div>
+                )}
+
+                {partyAvailability && (
+                    <p className="mt-3 rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-800" role="status">
+                        {partyAvailability === 'full' ? 'Party Full' : 'Party Ended'}
+                    </p>
+                )}
+
+                {party?.status === 'playing' && (
+                    <p className="sr-only" aria-live="polite">
+                        {partyAvailability ? 'This party is unavailable.' : 'The party is accepting spectators for the current round.'}
+                    </p>
+                )}
+            </section>
+
+            <div className="bg-white p-6 sm:p-8 border-[2.5px] border-[#2C2C2C] rounded-2xl max-w-md w-full relative z-10 shadow-[6px_6px_0px_#2C2C2C]">
                 {roomError && (
-                    <div className="bg-red-100 border-2 border-red-500 text-red-700 p-3 rounded-lg mb-4 text-center font-bold">
+                    <div className="bg-red-100 border-2 border-red-400 text-red-800 p-3 rounded-xl mb-4 text-center font-bold" role="alert">
                         {roomError}
                     </div>
                 )}
 
                 {showNameInput ? (
-                    <div className="flex flex-col gap-4">
+                    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
                         <div>
-                            <label className="block text-lg font-bold mb-2 text-[#2C2C2C]">Your Name</label>
+                            <label htmlFor="join-player-name" className="block text-lg font-bold mb-2 text-[#2C2C2C]">Your Name</label>
                             <input
+                                id="join-player-name"
                                 type="text"
                                 value={name}
                                 onChange={(e) => setName(e.target.value.slice(0, GAME_LIMITS.MAX_NAME_LENGTH))}
+                                autoComplete="nickname"
+                                aria-invalid={Boolean(nameError)}
                                 className="w-full text-xl p-3 border-2 border-[#2C2C2C] rounded-xl bg-paper shadow-[3px_3px_0px_#2C2C2C] focus:outline-none focus:ring-4 focus:ring-yellow-200 transition-all"
                                 placeholder="Enter name..."
                                 maxLength={GAME_LIMITS.MAX_NAME_LENGTH}
@@ -233,7 +356,7 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                         </div>
 
                         <Button
-                            onClick={() => joinRoom(name)}
+                            type="submit"
                             disabled={!name.trim()}
                             variant="success"
                             size="lg"
@@ -242,7 +365,7 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                         >
                             Let&apos;s Go! 🎨
                         </Button>
-                    </div>
+                    </form>
                 ) : (
                     <div className="text-center py-8">
                         <div className="animate-spin text-4xl mb-4">🌀</div>

@@ -4,7 +4,9 @@ import {
     calculateDrawerPoints,
     calculateGuessPoints,
     isFuzzyMatch,
+    isRoomUuid,
     levenshteinDistance,
+    parseRoomCodeInput,
 } from '../app/_lib/gameUtils.ts';
 
 test('fuzzy matching ignores case, surrounding whitespace, and spaces', () => {
@@ -50,4 +52,57 @@ test('drawer points are 25 percent of the ranked guess awards', () => {
 
 test('drawer receives no points when nobody guesses correctly', () => {
     assert.equal(calculateDrawerPoints([]), 0);
+});
+
+test('parseRoomCodeInput normalizes plain room codes and strips whitespace', () => {
+    assert.equal(parseRoomCodeInput(''), '');
+    assert.equal(parseRoomCodeInput('   '), '');
+    assert.equal(parseRoomCodeInput('abc123'), 'ABC123');
+    assert.equal(parseRoomCodeInput('  aB c123  '), 'ABC123');
+});
+
+test('parseRoomCodeInput extracts room codes from full invite URLs and paths', () => {
+    assert.equal(
+        parseRoomCodeInput('https://doodle-party.vercel.app/room/abc123'),
+        'ABC123'
+    );
+    assert.equal(
+        parseRoomCodeInput('https://doodle-party.vercel.app/room/ABC123/?ref=invite#join'),
+        'ABC123'
+    );
+    assert.equal(
+        parseRoomCodeInput('doodle-party.vercel.app/room/xyz789'),
+        'XYZ789'
+    );
+    assert.equal(parseRoomCodeInput('/room/qwe456'), 'QWE456');
+    assert.equal(parseRoomCodeInput('room/qwe456'), 'QWE456');
+    assert.equal(
+        parseRoomCodeInput('https://doodle-party.vercel.app/room/ABC123)'),
+        'ABC123'
+    );
+    assert.equal(
+        parseRoomCodeInput('https://doodle-party.vercel.app/?code=abc123'),
+        'ABC123'
+    );
+});
+
+test('parseRoomCodeInput preserves lowercase UUIDs from raw input or invite URLs', () => {
+    const uuid = '550e8400-e29b-41d4-a716-446655440000';
+    assert.equal(parseRoomCodeInput(uuid.toUpperCase()), uuid);
+    assert.equal(
+        parseRoomCodeInput(`https://doodle-party.vercel.app/room/${uuid.toUpperCase()}?from=share`),
+        uuid
+    );
+    assert.equal(
+        parseRoomCodeInput(`http://localhost:3000/room/${uuid}`),
+        uuid
+    );
+    assert.equal(isRoomUuid(uuid), true);
+    assert.equal(isRoomUuid('ABC123'), false);
+});
+
+test('parseRoomCodeInput returns empty string for URLs without a room identifier', () => {
+    assert.equal(parseRoomCodeInput('https://doodle-party.vercel.app/'), '');
+    assert.equal(parseRoomCodeInput('https://doodle-party.vercel.app/room/'), '');
+    assert.equal(parseRoomCodeInput('/room/'), '');
 });

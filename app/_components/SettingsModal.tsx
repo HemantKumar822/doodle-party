@@ -1,7 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
+import { LogOut, Music, Settings, Volume2 } from 'lucide-react';
 import { useAudio } from '@/app/_contexts/AudioContext';
+import Modal from './ui/Modal';
+import Button from './ui/Button';
 
 interface SettingsModalProps {
     isOpen: boolean;
@@ -10,88 +13,150 @@ interface SettingsModalProps {
 }
 
 export default function SettingsModal({ isOpen, onClose, onLeaveRoom }: SettingsModalProps) {
-    const { isSfxMuted, setSfxMuted, volume, setVolume, isMusicPlaying, toggleMusic } = useAudio();
+    const { isSfxMuted, setSfxMuted, volume, setVolume, isMusicPlaying, toggleMusic, playSound } = useAudio();
+    const [confirmingLeave, setConfirmingLeave] = useState(false);
 
-    if (!isOpen) return null;
+    const handleClose = () => {
+        setConfirmingLeave(false);
+        onClose();
+    };
 
     return (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fade-in p-4">
-            <div className="bg-white sketchy-border p-6 max-w-sm w-full shadow-2xl">
-                {/* Header */}
-                <div className="flex justify-between items-center mb-6">
-                    <h2 className="text-2xl font-bold font-display">⚙️ Settings</h2>
+        <Modal
+            isOpen={isOpen}
+            onClose={handleClose}
+            maxWidthClass="max-w-sm"
+            closeLabel="Close settings"
+            title={
+                <span className="flex items-center gap-2">
+                    <Settings className="w-5 h-5 stroke-[2.5]" />
+                    <span>Settings</span>
+                </span>
+            }
+            subtitle="Sound & room preferences"
+        >
+            {/* Sound Settings */}
+            <div className="space-y-4 mb-6">
+                {/* Music Toggle */}
+                <div className="flex items-center justify-between p-3 rounded-xl bg-paper-warm border-2 border-[#2C2C2C]">
+                    <span className="font-heading font-semibold text-[#2C2C2C] flex items-center gap-2">
+                        <Music className="w-4 h-4 stroke-[2.5]" />
+                        <span>Music</span>
+                    </span>
                     <button
-                        onClick={onClose}
-                        className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-paper-warm text-xl"
-                        aria-label="Close settings"
+                        type="button"
+                        onClick={toggleMusic}
+                        role="switch"
+                        aria-checked={isMusicPlaying}
+                        aria-label="Toggle music"
+                        className={`w-14 h-8 rounded-full border-2 border-[#2C2C2C] transition-colors relative cursor-pointer ${
+                            isMusicPlaying ? 'bg-green-400' : 'bg-paper-muted'
+                        }`}
                     >
-                        ✕
-                    </button>
-                </div>
-
-                {/* Sound Settings */}
-                <div className="space-y-4 mb-6">
-                    {/* Music Toggle */}
-                    <div className="flex items-center justify-between">
-                        <span className="font-bold">🎵 Music</span>
-                        <button
-                            onClick={toggleMusic}
-                            className={`w-14 h-8 rounded-full border-2 border-black transition-colors relative ${isMusicPlaying ? 'bg-green-400' : 'bg-gray-300'
-                                }`}
-                        >
-                            <div
-                                className={`absolute top-1 w-5 h-5 bg-white rounded-full border border-black transition-transform ${isMusicPlaying ? 'left-7' : 'left-1'
-                                    }`}
-                            />
-                        </button>
-                    </div>
-
-                    {/* Sound Effects Toggle */}
-                    <div className="flex items-center justify-between">
-                        <span className="font-bold">🔊 Sound Effects</span>
-                        <button
-                            onClick={() => setSfxMuted(!isSfxMuted)}
-                            className={`w-14 h-8 rounded-full border-2 border-black transition-colors relative ${!isSfxMuted ? 'bg-green-400' : 'bg-gray-300'
-                                }`}
-                        >
-                            <div
-                                className={`absolute top-1 w-5 h-5 bg-white rounded-full border border-black transition-transform ${!isSfxMuted ? 'left-7' : 'left-1'
-                                    }`}
-                            />
-                        </button>
-                    </div>
-
-                    <div>
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="font-bold">🔊 Volume</span>
-                            <span className="text-sm text-gray-500">{Math.round(volume * 100)}%</span>
-                        </div>
-                        <input
-                            type="range"
-                            min="0"
-                            max="100"
-                            value={volume * 100}
-                            onChange={(e) => setVolume(parseInt(e.target.value) / 100)}
-                            className="w-full h-2 bg-paper-muted rounded-lg appearance-none cursor-pointer accent-yellow-400"
+                        <div
+                            className={`absolute top-1 w-5 h-5 bg-paper rounded-full border-2 border-[#2C2C2C] transition-transform ${
+                                isMusicPlaying ? 'left-7' : 'left-1'
+                            }`}
                         />
-                    </div>
+                    </button>
                 </div>
 
-                {/* Leave Room Button */}
-                {onLeaveRoom && (
+                {/* Sound Effects Toggle */}
+                <div className="flex items-center justify-between p-3 rounded-xl bg-paper-warm border-2 border-[#2C2C2C]">
+                    <span className="font-heading font-semibold text-[#2C2C2C] flex items-center gap-2">
+                        <Volume2 className="w-4 h-4 stroke-[2.5]" />
+                        <span>Sound Effects</span>
+                    </span>
                     <button
-                        onClick={onLeaveRoom}
-                        className="w-full py-3 bg-red-500 text-black font-bold rounded-lg border-2 border-black hover:bg-red-600 transition-colors"
+                        type="button"
+                        onClick={() => setSfxMuted(!isSfxMuted)}
+                        role="switch"
+                        aria-checked={!isSfxMuted}
+                        aria-label="Toggle sound effects"
+                        className={`w-14 h-8 rounded-full border-2 border-[#2C2C2C] transition-colors relative cursor-pointer ${
+                            !isSfxMuted ? 'bg-green-400' : 'bg-paper-muted'
+                        }`}
                     >
-                        🚪 Leave Room
+                        <div
+                            className={`absolute top-1 w-5 h-5 bg-paper rounded-full border-2 border-[#2C2C2C] transition-transform ${
+                                !isSfxMuted ? 'left-7' : 'left-1'
+                            }`}
+                        />
                     </button>
-                )}
+                </div>
 
-                {/* Info */}
-                <div className="mt-6 pt-4 border-t-2 border-gray-200 text-center text-xs text-gray-400">
-                    Doodle Party • Made with ❤️
+                {/* Master Volume */}
+                <div className="p-3 rounded-xl bg-paper-warm border-2 border-[#2C2C2C]">
+                    <div className="flex items-center justify-between mb-2">
+                        <span className="font-heading font-semibold text-[#2C2C2C]">Volume</span>
+                        <span className="font-mono text-xs font-bold text-[#666666]">
+                            {Math.round(volume * 100)}%
+                        </span>
+                    </div>
+                    <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={Math.round(volume * 100)}
+                        onChange={(e) => setVolume(parseInt(e.target.value, 10) / 100)}
+                        aria-label="Master volume"
+                        className="w-full h-2 bg-paper-muted rounded-lg appearance-none cursor-pointer accent-[#2C2C2C]"
+                    />
                 </div>
             </div>
-        </div>
+
+            {/* Leave Room Button with 1-step confirm */}
+            {onLeaveRoom && (
+                <div className="mb-4">
+                    {!confirmingLeave ? (
+                        <Button
+                            type="button"
+                            variant="danger"
+                            fullWidth
+                            onClick={() => {
+                                playSound('click');
+                                setConfirmingLeave(true);
+                            }}
+                            className="flex items-center justify-center gap-2"
+                        >
+                            <LogOut className="w-4 h-4 stroke-[2.5]" />
+                            <span>Leave Room</span>
+                        </Button>
+                    ) : (
+                        <div className="p-3 rounded-xl bg-[#FFE5E5] border-2 border-[#2C2C2C] space-y-2.5">
+                            <p className="font-heading font-semibold text-sm text-[#2C2C2C] text-center">
+                                Leave this room? You&apos;ll lose your spot in the round.
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => setConfirmingLeave(false)}
+                                >
+                                    Stay
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="danger"
+                                    size="sm"
+                                    onClick={() => {
+                                        setConfirmingLeave(false);
+                                        onLeaveRoom();
+                                    }}
+                                >
+                                    Leave
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Footer */}
+            <div className="pt-4 border-t-2 border-[#E8E0CF] text-center text-xs font-heading text-[#666666]">
+                Doodle Party
+            </div>
+        </Modal>
     );
 }

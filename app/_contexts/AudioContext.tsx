@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { isAllAudioMuted, toggleAllAudioMute } from './audioMuteState';
 
 /**
  * Global Audio Context for Doodle Party
@@ -23,10 +24,12 @@ export type SoundEffectType =
 
 interface AudioContextType {
     isMusicPlaying: boolean;
-    isMuted: boolean; // Controls Music Mute
+    isMuted: boolean;
+    isMusicMuted: boolean;
     isSfxMuted: boolean; // Controls SFX Mute
     volume: number;
     toggleMusic: () => void;
+    toggleMute: () => void;
     setMuted: (muted: boolean) => void;
     setSfxMuted: (muted: boolean) => void;
     setVolume: (vol: number) => void;
@@ -244,7 +247,7 @@ const SFX_PATTERNS: Record<SoundEffectType, SfxNote[]> = {
 };
 
 export function AudioProvider({ children }: { children: React.ReactNode }) {
-    const [isMuted, setIsMuted] = useState(() => {
+    const [isMusicMuted, setIsMusicMuted] = useState(() => {
         if (typeof window === 'undefined') return false;
         return localStorage.getItem('doodleparty_muted') === 'true';
     });
@@ -253,6 +256,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         if (typeof window === 'undefined') return false;
         return localStorage.getItem('doodleparty_sfx_muted') === 'true';
     });
+    const isMuted = isAllAudioMuted(isMusicMuted, isSfxMuted);
 
     const [isMusicPlaying, setIsMusicPlaying] = useState(false);
     const audioContextRef = useRef<AudioContext | null>(null);
@@ -278,11 +282,11 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     }, [volume]);
 
     useEffect(() => {
-        localStorage.setItem('doodleparty_muted', String(isMuted));
-        if (isMuted) {
+        localStorage.setItem('doodleparty_muted', String(isMusicMuted));
+        if (isMusicMuted) {
             musicPlayerInstance.stop();
         }
-    }, [isMuted]);
+    }, [isMusicMuted]);
 
     useEffect(() => {
         localStorage.setItem('doodleparty_sfx_muted', String(isSfxMuted));
@@ -321,21 +325,34 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         if (isMusicPlaying) {
             musicPlayerInstance.stop();
             setIsMusicPlaying(false);
-            setIsMuted(true);
+            setIsMusicMuted(true);
         } else {
-            setIsMuted(false);
+            setIsMusicMuted(false);
             musicPlayerInstance.start();
             setIsMusicPlaying(true);
         }
     }, [isMusicPlaying]);
 
     const setMuted = useCallback((muted: boolean) => {
-        setIsMuted(muted);
+        setIsMusicMuted(muted);
         if (muted) {
             musicPlayerInstance.stop();
             setIsMusicPlaying(false);
         }
     }, []);
+
+    const toggleMute = useCallback(() => {
+        const next = toggleAllAudioMute(isMusicMuted, isSfxMuted);
+        setIsMusicMuted(next.musicMuted);
+        setIsSfxMuted(next.sfxMuted);
+        if (next.musicMuted) {
+            musicPlayerInstance.stop();
+            setIsMusicPlaying(false);
+        } else {
+            musicPlayerInstance.start();
+            setIsMusicPlaying(true);
+        }
+    }, [isMusicMuted, isSfxMuted]);
 
     const setSfxMuted = useCallback((muted: boolean) => {
         setIsSfxMuted(muted);
@@ -386,9 +403,11 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
             value={{
                 isMusicPlaying,
                 isMuted,
+                isMusicMuted,
                 isSfxMuted,
                 volume,
                 toggleMusic,
+                toggleMute,
                 setMuted,
                 setSfxMuted,
                 toggleSfx,

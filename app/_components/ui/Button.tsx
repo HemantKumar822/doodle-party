@@ -12,7 +12,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 /**
  * Standardized Doodle Button Component
- * Replaces all ad-hoc button styling with consistent design system
+ * Uses Ink-Press physics, #2C2C2C borders, and Fredoka heading typography.
  */
 export default function Button({
     variant = 'primary',
@@ -24,30 +24,25 @@ export default function Button({
     disabled,
     ...props
 }: ButtonProps) {
-    const baseStyles = `
-        font-display font-bold uppercase tracking-wider
-        border-2 border-[#2C2C2C] rounded-lg
-        shadow-[4px_4px_0px_#2C2C2C]
-        hover:-translate-x-px hover:-translate-y-px hover:shadow-[5px_5px_0px_#2C2C2C]
-        active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0px_#2C2C2C]
-        focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-yellow-300/70
-        transition-all
-        disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-x-0 disabled:hover:translate-y-0 disabled:active:translate-x-0 disabled:active:translate-y-0 disabled:active:shadow-[4px_4px_0px_#2C2C2C]
-    `.trim().replace(/\s+/g, ' ');
+    const isGhost = variant === 'ghost';
+
+    const baseStyles = isGhost
+        ? 'font-heading font-bold tracking-wide rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-yellow-300/70 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer'
+        : 'font-heading font-bold tracking-wide rounded-xl ink-press focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-yellow-300/70 cursor-pointer';
 
     const variantStyles = {
         primary: 'bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C]',
-        secondary: 'bg-white hover:bg-[#FFF4E5] text-[#2C2C2C]',
-        danger: 'bg-red-500 hover:bg-red-600 text-white',
+        secondary: 'bg-paper hover:bg-[#FFF4E5] text-[#2C2C2C]',
+        danger: 'bg-red-600 hover:bg-red-700 text-white',
         success: 'bg-green-400 hover:bg-green-500 text-[#2C2C2C]',
-        ghost: 'bg-transparent hover:bg-[#FFF4E5] text-[#2C2C2C] border-transparent shadow-none hover:shadow-none active:shadow-none',
+        ghost: 'bg-transparent hover:bg-[#FFF4E5] text-[#2C2C2C]',
     };
 
     const sizeStyles = {
         sm: 'text-sm py-1.5 px-3',
         md: 'text-base py-2 px-4',
         lg: 'text-lg py-3 px-6',
-        xl: 'text-2xl py-4 px-12',
+        xl: 'text-xl py-4 px-10',
     };
 
     const widthStyles = fullWidth ? 'w-full' : '';

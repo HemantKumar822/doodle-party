@@ -15,9 +15,10 @@ export const COLORS = {
     sketchMedium: '#666666',
 
     // Backgrounds
-    paper: '#FFFEF9', // Slightly off-white warm paper
-    paperWarm: '#FAF6EB', // Warm secondary surface (replaces cold gray-50/100)
-    paperMuted: '#F2ECE0', // Warm muted surface (replaces cold gray-200)
+    desk: '#FAF5E8', // Warm Drafting Desk backdrop
+    paper: '#FFFEF9', // Warm paper card surface
+    paperWarm: '#FAF6EB', // Warm secondary surface
+    paperMuted: '#F2ECE0', // Warm muted surface
 
     // UI Colors
     primary: '#FACC15', // Yellow-400
@@ -62,9 +63,10 @@ export const SPACING = {
 
 export const TYPOGRAPHY = {
     fontFamily: {
-        display: "'Permanent Marker', cursive",
+        display: "var(--font-permanent-marker), 'Permanent Marker', cursive",
+        heading: "var(--font-heading), 'Fredoka', system-ui, sans-serif",
         body: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+        mono: "var(--font-mono), 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
     },
     fontSize: {
         xs: '0.75rem',    // 12px
@@ -82,33 +84,34 @@ export const TYPOGRAPHY = {
     fontWeight: {
         normal: '400',
         medium: '500',
+        semibold: '600',
         bold: '700',
     },
 } as const;
 
 export const SIZES = {
     borderRadius: {
-        sm: '6px',
+        sm: '8px',
         md: '12px',
         lg: '16px',
         full: '9999px',
     },
     borderWidth: {
         thin: '2px',
-        medium: '3px',
-        thick: '4px',
+        medium: '2.5px',
+        thick: '3px',
     },
 } as const;
 
 export const SHADOWS = {
-    sm: '2px 2px 0px rgba(0,0,0,1)',
-    md: '4px 4px 0px rgba(0,0,0,1)',
-    lg: '6px 6px 0px rgba(0,0,0,1)',
+    sm: '3px 3px 0px #2C2C2C',
+    md: '4px 4px 0px #2C2C2C',
+    lg: '6px 6px 0px #2C2C2C',
     none: 'none',
 } as const;
 
 export const ANIMATIONS = {
-    wobble: 'wobble 0.5s ease-in-out infinite',
+    wobble: 'wobble 3s ease-in-out infinite',
     pulse: 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
     spin: 'spin 1s linear infinite',
 } as const;

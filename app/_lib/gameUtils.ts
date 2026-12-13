@@ -6,8 +6,61 @@
 import { GAME_LIMITS, SCORING_CONFIG } from '@/app/_config/gameConfig';
 
 // ============================================
-// INPUT VALIDATION
+// INPUT VALIDATION & PARSING
 // ============================================
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Normalizes a parsed room identifier: UUIDs stay lowercase for room ID lookups,
+ * while short room codes are uppercased.
+ */
+function normalizeRoomToken(token: string): string {
+    return UUID_PATTERN.test(token) ? token.toLowerCase() : token.toUpperCase();
+}
+
+/**
+ * Returns true if the value is a canonical UUID room ID rather than a short room code.
+ */
+export function isRoomUuid(value: string): boolean {
+    return UUID_PATTERN.test(value.trim());
+}
+
+/**
+ * Extracts a room code or room UUID from raw user input or a pasted invite URL.
+ * Supports plain codes ("abc123"), raw UUIDs, full URLs ("https://.../room/ABC123"),
+ * domain/path strings ("doodle-party.vercel.app/room/uuid"), and query params (?code= / ?room=).
+ */
+export function parseRoomCodeInput(raw: string): string {
+    const trimmed = (raw ?? '').trim();
+    if (!trimmed) return '';
+
+    const roomPathMatch = trimmed.match(/(?:^|\/)room\/([a-zA-Z0-9_-]+)/i);
+    if (roomPathMatch) {
+        return normalizeRoomToken(roomPathMatch[1]);
+    }
+
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) || /(?:^|\/)room\/?$/i.test(trimmed)) {
+        try {
+            const url = new URL(trimmed);
+            const paramToken = url.searchParams.get('code') || url.searchParams.get('room');
+            if (paramToken) {
+                const cleanParam = paramToken.trim();
+                if (cleanParam) {
+                    return normalizeRoomToken(cleanParam);
+                }
+            }
+        } catch {
+            // Malformed URL without a /room/<id> segment yields empty string
+        }
+        return '';
+    }
+
+    const compact = trimmed.replace(/\s+/g, '');
+    if (!compact) return '';
+
+    return normalizeRoomToken(compact);
+}
 
 /**
  * Validates display name according to game rules

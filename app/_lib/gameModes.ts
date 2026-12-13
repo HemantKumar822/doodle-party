@@ -1,6 +1,6 @@
 'use client';
 
-import { DEFAULT_SETTINGS, type GameMode, type RoomSettings } from '@/app/_types/game';
+import { DEFAULT_SETTINGS, type GameMode, type Player, type RoomSettings } from '@/app/_types/game';
 
 /**
  * Game Modes Configuration
@@ -10,12 +10,16 @@ import { DEFAULT_SETTINGS, type GameMode, type RoomSettings } from '@/app/_types
  * Relay: Pass drawing between 3 players, each gets 1/3 time, first drawer picks word
  */
 
-interface GameModeConfig {
+export interface GameModeConfig {
     name: string;
     emoji: string;
     description: string;
+    /** Short badge label for mode cards */
+    badgeLabel: string;
     /** Multiplier for draw time (e.g., 0.5 = half time) */
     timeMultiplier: number;
+    /** Default effective draw time in seconds (based on DEFAULT_SETTINGS.draw_time) */
+    effectiveDrawTime: number;
     /** Multiplier for points earned */
     pointsMultiplier: number;
     /** Whether drawer can choose from multiple words */
@@ -32,12 +36,31 @@ interface GameModeConfig {
     autoEndOnAllGuessed: boolean;
 }
 
+export interface GameModeDisplayMeta {
+    mode: GameMode;
+    name: string;
+    emoji: string;
+    description: string;
+    badgeLabel: string;
+    effectiveDrawTime: number;
+    relaySegmentTime: number;
+    scoreboardDuration: number;
+    relayPasses: number;
+    pointsMultiplier: number;
+    showHints: boolean;
+    wordSelectionTime: number;
+    ruleSummary: string;
+    rulePills: string[];
+}
+
 export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
     classic: {
         name: 'Classic',
         emoji: '🎨',
         description: 'Standard drawing & guessing fun!',
+        badgeLabel: 'Standard',
         timeMultiplier: 1.0,
+        effectiveDrawTime: Math.floor(DEFAULT_SETTINGS.draw_time * 1.0),
         pointsMultiplier: 1.0,
         allowWordChoice: true,
         relayPasses: 1,
@@ -50,7 +73,9 @@ export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
         name: 'Speed Draw',
         emoji: '⚡',
         description: 'Half the time, 1.5x the points!',
+        badgeLabel: '1.5× Points',
         timeMultiplier: 0.5,
+        effectiveDrawTime: Math.floor(DEFAULT_SETTINGS.draw_time * 0.5),
         pointsMultiplier: 1.5,
         allowWordChoice: true,
         relayPasses: 1,
@@ -63,7 +88,9 @@ export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
         name: 'Relay Draw',
         emoji: '🔄',
         description: 'Pass the drawing to teammates!',
+        badgeLabel: '3-Player Pass',
         timeMultiplier: 1.0, // Same total time, but split between drawers
+        effectiveDrawTime: Math.floor(DEFAULT_SETTINGS.draw_time * 1.0),
         pointsMultiplier: 1.0,
         allowWordChoice: true,
         relayPasses: 3, // Drawing passes between 3 players
@@ -74,10 +101,12 @@ export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
     },
 };
 
+const GAME_MODE_ORDER: GameMode[] = ['classic', 'speed', 'relay'];
+
 /**
  * Get effective draw time for a mode
  */
-export function getEffectiveDrawTime(settings: RoomSettings): number {
+export function getEffectiveDrawTime(settings: Partial<RoomSettings>): number {
     const baseTime = settings.draw_time ?? DEFAULT_SETTINGS.draw_time;
     const modeConfig = GAME_MODE_CONFIG[settings.game_mode ?? 'classic'];
     return Math.floor(baseTime * modeConfig.timeMultiplier);
@@ -87,10 +116,59 @@ export function getEffectiveDrawTime(settings: RoomSettings): number {
  * Get effective draw time per relay segment
  * In relay mode, total time is split between drawers
  */
-export function getRelaySegmentTime(settings: RoomSettings): number {
+export function getRelaySegmentTime(settings: Partial<RoomSettings>): number {
     const totalTime = getEffectiveDrawTime(settings);
     const modeConfig = GAME_MODE_CONFIG[settings.game_mode ?? 'classic'];
     return Math.floor(totalTime / modeConfig.relayPasses);
+}
+
+/**
+ * Get crisp rule & display metadata for a game mode card given an optional base draw time.
+ */
+export function getModeDisplayMeta(
+    gameMode: GameMode,
+    baseDrawTime: number = DEFAULT_SETTINGS.draw_time
+): GameModeDisplayMeta {
+    const config = GAME_MODE_CONFIG[gameMode];
+    const effectiveDrawTime = getEffectiveDrawTime({ game_mode: gameMode, draw_time: baseDrawTime });
+    const relaySegmentTime = getRelaySegmentTime({ game_mode: gameMode, draw_time: baseDrawTime });
+
+    const drawLabel = config.relayPasses > 1
+        ? `${effectiveDrawTime}s (${relaySegmentTime}s × ${config.relayPasses})`
+        : `${effectiveDrawTime}s draw`;
+    const pointsLabel = config.pointsMultiplier !== 1
+        ? `${config.pointsMultiplier}× pts`
+        : '1× pts';
+    const hintsLabel = config.showHints ? 'Hints on' : 'No hints';
+    const breakLabel = `${config.scoreboardDuration}s break`;
+
+    const rulePills = [drawLabel, pointsLabel, hintsLabel, breakLabel];
+
+    return {
+        mode: gameMode,
+        name: config.name,
+        emoji: config.emoji,
+        description: config.description,
+        badgeLabel: config.badgeLabel,
+        effectiveDrawTime,
+        relaySegmentTime,
+        scoreboardDuration: config.scoreboardDuration,
+        relayPasses: config.relayPasses,
+        pointsMultiplier: config.pointsMultiplier,
+        showHints: config.showHints,
+        wordSelectionTime: config.wordSelectionTime,
+        ruleSummary: rulePills.join(' · '),
+        rulePills,
+    };
+}
+
+/**
+ * Get ordered display metadata for all game modes for SettingsPanel visual mode cards.
+ */
+export function getAllGameModeDisplays(
+    baseDrawTime: number = DEFAULT_SETTINGS.draw_time
+): GameModeDisplayMeta[] {
+    return GAME_MODE_ORDER.map(mode => getModeDisplayMeta(mode, baseDrawTime));
 }
 
 /**
@@ -149,6 +227,33 @@ export function getRelayDrawerIndex(
     return segment;
 }
 
+type EligiblePlayerLike = Pick<Player, 'turn_order'> &
+    Partial<Pick<Player, 'is_connected' | 'is_spectator'>>;
+
+function getSortedEligiblePlayers<T extends EligiblePlayerLike>(players: T[]): T[] {
+    return players
+        .filter(p => p.is_connected !== false && !p.is_spectator)
+        .sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0));
+}
+
+/**
+ * Resolve the next connected, non-spectator drawer after `currentDrawerIndex`
+ * ordered by `turn_order` (wrapping cleanly to the first eligible player).
+ */
+export function resolveNextDrawer(
+    players: Player[],
+    currentDrawerIndex: number
+): Player | null {
+    const sortedPlayers = getSortedEligiblePlayers(players);
+    if (sortedPlayers.length === 0) return null;
+
+    return (
+        sortedPlayers.find(p => (p.turn_order ?? 0) > currentDrawerIndex) ??
+        sortedPlayers[0] ??
+        null
+    );
+}
+
 /**
  * Get the actual drawer for relay mode
  * Cycles through eligible (connected, non-spectator) players based on relay segment
@@ -158,10 +263,9 @@ export function getRelayDrawerId(
     baseDrawerIndex: number,
     relaySegment: number
 ): string | null {
-    const eligiblePlayers = players.filter(p => p.is_connected !== false && !p.is_spectator);
-    if (eligiblePlayers.length === 0) return null;
+    const sortedPlayers = getSortedEligiblePlayers(players);
+    if (sortedPlayers.length === 0) return null;
 
-    const sortedPlayers = [...eligiblePlayers].sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0));
     const basePos = sortedPlayers.findIndex(p => p.turn_order === baseDrawerIndex);
     const effectiveIndex =
         basePos >= 0

@@ -5,6 +5,8 @@ import { CANVAS_CONFIG, GAME_TIMERS } from '@/app/_config/gameConfig';
 import { getCanvasPoint, drawStroke, floodFill } from '@/app/_lib/gameLogic';
 import { StrokePoint } from '@/app/_types/game';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { Check, Eraser, Eye, PaintBucket, Pencil, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { getCanvasClearAction, getCanvasShortcutAction } from './canvasControls';
 
 interface CanvasProps {
     roomId: string;
@@ -40,6 +42,8 @@ function Canvas(props: CanvasProps) {
         artistName,
         width = 800,
         height = 600,
+        correctGuessCount,
+        totalGuessersCount,
         timeLeft,
         isTimeLow
     } = props;
@@ -83,6 +87,10 @@ function Canvas(props: CanvasProps) {
     // Mobile toolbar popover state
     const [showColorPicker, setShowColorPicker] = useState(false);
     const [showSizePicker, setShowSizePicker] = useState(false);
+    const [clearConfirmOwner, setClearConfirmOwner] = useState<string | null>(null);
+    const clearConfirmExpiresAtRef = useRef<number | null>(null);
+    const clearConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const clearConfirmOwnerRef = useRef<string | null>(null);
 
     // Undo/Redo History (stores canvas ImageData snapshots)
     const historyRef = useRef<ImageData[]>([]);
@@ -97,6 +105,10 @@ function Canvas(props: CanvasProps) {
     const channelRef = useRef<RealtimeChannel | null>(null);
     const isDrawerRef = useRef(isDrawer);
     const canvasRect = useRef<DOMRect | null>(null);
+
+    useEffect(() => () => {
+        if (clearConfirmTimerRef.current) clearTimeout(clearConfirmTimerRef.current);
+    }, []);
 
     useEffect(() => {
         isDrawerRef.current = isDrawer;
@@ -469,31 +481,32 @@ function Canvas(props: CanvasProps) {
         setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
     }, []);
 
-    // Keyboard shortcuts: Ctrl+Z / Cmd+Z (undo), Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y (redo)
+    // Keyboard shortcuts: P / E / F for tools, Ctrl/Cmd+Z for undo, Ctrl/Cmd+Y or Shift+Z for redo.
     useEffect(() => {
         if (!isDrawer) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement | null;
-            if (
-                target &&
-                (target.tagName === 'INPUT' ||
-                    target.tagName === 'TEXTAREA' ||
-                    target.isContentEditable)
-            ) {
-                return;
-            }
+            const action = getCanvasShortcutAction({
+                key: e.key,
+                ctrlKey: e.ctrlKey,
+                metaKey: e.metaKey,
+                shiftKey: e.shiftKey,
+                targetTag: target?.tagName ?? null,
+                isContentEditable: target?.isContentEditable ?? false,
+                isComposing: e.isComposing,
+            });
+            if (!action) return;
 
-            const mod = e.ctrlKey || e.metaKey;
-            if (!mod) return;
-
-            const key = e.key.toLowerCase();
-            if (key === 'z' && !e.shiftKey) {
-                e.preventDefault();
+            e.preventDefault();
+            if (action === 'undo') {
                 undo();
-            } else if ((key === 'z' && e.shiftKey) || key === 'y') {
-                e.preventDefault();
+            } else if (action === 'redo') {
                 redo();
+            } else {
+                setTool(action);
+                setShowColorPicker(false);
+                setShowSizePicker(false);
             }
         };
 
@@ -501,11 +514,35 @@ function Canvas(props: CanvasProps) {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isDrawer, undo, redo]);
 
-    const clearCanvas = () => {
+    const clearCanvas = useCallback(() => {
+        const now = Date.now();
+        const owner = currentPlayerId ?? '';
+        const activeExpiry =
+            clearConfirmOwnerRef.current === owner ? clearConfirmExpiresAtRef.current : null;
+        if (getCanvasClearAction(activeExpiry, now) === 'arm') {
+            clearConfirmExpiresAtRef.current = now + 3000;
+            clearConfirmOwnerRef.current = owner;
+            setClearConfirmOwner(owner);
+            if (clearConfirmTimerRef.current) clearTimeout(clearConfirmTimerRef.current);
+            clearConfirmTimerRef.current = setTimeout(() => {
+                clearConfirmExpiresAtRef.current = null;
+                clearConfirmOwnerRef.current = null;
+                clearConfirmTimerRef.current = null;
+                setClearConfirmOwner(null);
+            }, 3000);
+            return;
+        }
+
+        clearConfirmExpiresAtRef.current = null;
+        clearConfirmOwnerRef.current = null;
+        if (clearConfirmTimerRef.current) clearTimeout(clearConfirmTimerRef.current);
+        clearConfirmTimerRef.current = null;
+        setClearConfirmOwner(null);
+
         const ctx = canvasRef.current?.getContext('2d');
         if (ctx) {
-            saveToHistory();
             clearCanvasBuffer(ctx);
+            saveToHistory();
 
             if (channelRef.current) {
                 channelRef.current.send({
@@ -515,19 +552,23 @@ function Canvas(props: CanvasProps) {
                 });
             }
         }
-    };
+    }, [clearCanvasBuffer, currentPlayerId, saveToHistory]);
 
-    const paletteColors = Object.values(COLORS.palette);
+    const paletteColors = Object.entries(COLORS.palette);
+    const colorName = (name: string) =>
+        name.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase());
     const activeBrushColor = tool === 'eraser' ? COLORS.paper : color;
     const ringDiameter = hoverPos ? Math.max(6, thickness * hoverPos.scale) : 0;
+    const showClearConfirmation =
+        isDrawer && clearConfirmOwner !== null && clearConfirmOwner === (currentPlayerId ?? '');
 
     return (
-        <div className="relative w-full h-full flex flex-col md:flex-row items-center justify-center gap-3">
+        <div className="relative w-full h-full min-w-0 flex flex-col md:flex-row items-center justify-center gap-3">
             {/* Desktop Toolbar — Docked outside the canvas */}
             {isDrawer && (
                 <aside
                     aria-label="Drawing Tools"
-                    className="hidden md:flex flex-col items-center justify-between gap-2 bg-white/95 backdrop-blur-md py-3 px-2.5 rounded-2xl border-2 border-black shadow-[4px_4px_0px_rgba(0,0,0,0.9)] shrink-0 z-20 max-h-full overflow-y-auto"
+                    className="hidden md:flex w-16 lg:w-20 flex-col items-center justify-between gap-2 bg-white/95 backdrop-blur-md py-3 px-1.5 rounded-2xl border-[2.5px] border-[#2C2C2C] shadow-[4px_4px_0px_#2C2C2C] shrink-0 z-20 max-h-full overflow-y-auto"
                 >
                     <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                         Tools
@@ -538,54 +579,62 @@ function Canvas(props: CanvasProps) {
                         <button
                             type="button"
                             onClick={() => setTool('pen')}
-                            className={`p-2 rounded-xl transition-all ${tool === 'pen' ? 'bg-black text-white scale-105 shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
-                            title="Pen"
+                            aria-pressed={tool === 'pen'}
+                            className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all ${tool === 'pen' ? 'bg-[#2C2C2C] text-white shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
+                            title="Pen (P)"
                             aria-label="Pen"
                         >
-                            ✏️
+                            <Pencil aria-hidden="true" className="h-5 w-5" />
                         </button>
                         <button
                             type="button"
                             onClick={() => setTool('eraser')}
-                            className={`p-2 rounded-xl transition-all ${tool === 'eraser' ? 'bg-black text-white scale-105 shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
-                            title="Eraser"
+                            aria-pressed={tool === 'eraser'}
+                            className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all ${tool === 'eraser' ? 'bg-[#2C2C2C] text-white shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
+                            title="Eraser (E)"
                             aria-label="Eraser"
                         >
-                            🧹
+                            <Eraser aria-hidden="true" className="h-5 w-5" />
                         </button>
                         <button
                             type="button"
                             onClick={() => setTool('fill')}
-                            className={`p-2 rounded-xl transition-all ${tool === 'fill' ? 'bg-black text-white scale-105 shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
-                            title="Fill"
+                            aria-pressed={tool === 'fill'}
+                            className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all ${tool === 'fill' ? 'bg-[#2C2C2C] text-white shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
+                            title="Fill (F)"
                             aria-label="Fill"
                         >
-                            🪣
+                            <PaintBucket aria-hidden="true" className="h-5 w-5" />
                         </button>
                     </div>
 
                     <div className="w-full h-px bg-gray-200 shrink-0" />
 
                     {/* 18-Color Palette */}
-                    <div className="grid grid-cols-2 gap-1.5 shrink-0">
-                        {paletteColors.map((c) => (
-                            <button
-                                type="button"
-                                key={c}
-                                onClick={() => {
-                                    setColor(c);
-                                    if (tool === 'eraser') setTool('pen');
-                                }}
-                                className={`w-5 h-5 rounded-full border transition-transform ${
-                                    color === c && tool !== 'eraser'
-                                        ? 'border-black scale-125 shadow-sm ring-2 ring-yellow-300'
-                                        : 'border-gray-300 hover:scale-110'
-                                }`}
-                                style={{ backgroundColor: c }}
-                                title={c}
-                                aria-label={`Color ${c}`}
-                            />
-                        ))}
+                    <div className="grid grid-cols-2 gap-1 shrink-0">
+                        {paletteColors.map(([name, value]) => {
+                            const isWhite = value.toLowerCase() === '#ffffff';
+                            return (
+                                <button
+                                    type="button"
+                                    key={name}
+                                    onClick={() => {
+                                        setColor(value);
+                                        if (tool === 'eraser') setTool('pen');
+                                    }}
+                                    className={`w-6 h-6 lg:w-7 lg:h-7 rounded-full border transition-transform ${
+                                        color === value && tool !== 'eraser'
+                                            ? 'border-[#2C2C2C] shadow-sm ring-2 ring-yellow-300'
+                                            : isWhite
+                                                ? 'border-[#2C2C2C] hover:scale-110'
+                                                : 'border-[#2C2C2C]/30 hover:scale-110'
+                                    }`}
+                                    style={{ backgroundColor: value }}
+                                    title={colorName(name)}
+                                    aria-label={`Color ${colorName(name)}`}
+                                />
+                            );
+                        })}
                     </div>
 
                     <div className="w-full h-px bg-gray-200 shrink-0" />
@@ -599,7 +648,7 @@ function Canvas(props: CanvasProps) {
                                 onClick={() => setThickness(size)}
                                 className={`w-7 h-7 flex items-center justify-center rounded-full border-2 transition-all ${
                                     thickness === size
-                                        ? 'border-black bg-yellow-100'
+                                        ? 'border-[#2C2C2C] bg-yellow-100'
                                         : 'border-transparent hover:bg-gray-100'
                                 }`}
                                 title={`Brush size ${size}`}
@@ -620,53 +669,56 @@ function Canvas(props: CanvasProps) {
 
                     {/* Undo / Redo / Clear */}
                     <div className="flex flex-col gap-1 items-center shrink-0">
-                        <div className="flex gap-1">
+                        <div className="flex flex-col gap-1">
                             <button
                                 type="button"
                                 onClick={undo}
                                 disabled={!canUndo}
-                                className={`w-8 h-8 flex items-center justify-center rounded-lg border transition-all text-sm ${
+                                className={`w-10 h-10 flex items-center justify-center rounded-lg border transition-all ${
                                     canUndo
-                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-black'
+                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-[#2C2C2C]'
                                         : 'border-gray-200 opacity-35 cursor-not-allowed'
                                 }`}
                                 title="Undo (Ctrl+Z)"
                                 aria-label="Undo"
                             >
-                                ↩️
+                                <Undo2 aria-hidden="true" className="h-5 w-5" />
                             </button>
                             <button
                                 type="button"
                                 onClick={redo}
                                 disabled={!canRedo}
-                                className={`w-8 h-8 flex items-center justify-center rounded-lg border transition-all text-sm ${
+                                className={`w-10 h-10 flex items-center justify-center rounded-lg border transition-all ${
                                     canRedo
-                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-black'
+                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-[#2C2C2C]'
                                         : 'border-gray-200 opacity-35 cursor-not-allowed'
                                 }`}
                                 title="Redo (Ctrl+Shift+Z)"
                                 aria-label="Redo"
                             >
-                                ↪️
+                                <Redo2 aria-hidden="true" className="h-5 w-5" />
                             </button>
                         </div>
                         <button
                             type="button"
                             onClick={clearCanvas}
-                            className="w-full p-1.5 border-2 border-red-200 hover:bg-red-50 hover:border-red-400 rounded-lg text-red-500 shrink-0 transition-all text-sm"
-                            title="Clear Canvas"
-                            aria-label="Clear Canvas"
+                            className="w-full min-h-10 px-1 flex items-center justify-center gap-1 border-[2px] border-[#2C2C2C] hover:bg-red-50 rounded-lg text-red-600 shrink-0 transition-all"
+                            title={showClearConfirmation ? 'Tap again to clear' : 'Clear canvas'}
+                            aria-label={showClearConfirmation ? 'Confirm clear canvas' : 'Clear canvas'}
                         >
-                            🗑️
+                            {showClearConfirmation
+                                ? <Check aria-hidden="true" className="h-4 w-4" />
+                                : <Trash2 aria-hidden="true" className="h-4 w-4" />}
+                            {showClearConfirmation && <span className="text-[10px] font-semibold">Sure?</span>}
                         </button>
                     </div>
                 </aside>
             )}
 
             {/* Canvas Area — Unified 4:3 Aspect Ratio */}
-            <div className="relative flex-1 w-full h-full flex flex-col items-center justify-center overflow-hidden gap-2">
+            <div className="relative flex-1 min-w-0 min-h-0 w-full h-full flex flex-col items-center justify-center overflow-hidden gap-2">
                 <div
-                    className={`relative w-full max-h-full aspect-[4/3] sketchy-border bg-white overflow-hidden touch-none transition-all ${
+                    className={`relative w-full max-h-full aspect-[4/3] border-[2.5px] border-[#2C2C2C] rounded-2xl shadow-[4px_4px_0px_#2C2C2C] bg-white overflow-hidden touch-none transition-all ${
                         (isTimeLow ?? (
                             timeLeft !== undefined &&
                             timeLeft <= GAME_TIMERS.TIMER_WARN_THRESHOLD_SECONDS &&
@@ -676,6 +728,14 @@ function Canvas(props: CanvasProps) {
                             : ''
                     }`}
                 >
+                    {correctGuessCount !== undefined &&
+                        totalGuessersCount !== undefined &&
+                        totalGuessersCount > 0 && (
+                            <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded-full border-[2px] border-[#2C2C2C] bg-[#F0FFE5] px-3 py-1 text-xs font-bold text-[#2C2C2C] shadow-[2px_2px_0px_#2C2C2C] pointer-events-none">
+                                <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                                {correctGuessCount}/{totalGuessersCount} Guessed
+                            </div>
+                        )}
                     <canvas
                         ref={canvasRef}
                         id="doodle-canvas"
@@ -714,85 +774,101 @@ function Canvas(props: CanvasProps) {
                         />
                     )}
 
-                    {/* Mobile Undo/Redo Quick Buttons */}
-                    {isDrawer && (
-                        <div className="md:hidden absolute top-2 right-2 flex gap-1 z-10">
-                            <button
-                                type="button"
-                                onClick={undo}
-                                disabled={!canUndo}
-                                className={`w-8 h-8 flex items-center justify-center rounded-full bg-white/90 border-2 shadow-sm backdrop-blur-sm transition-all ${
-                                    canUndo
-                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-gray-400'
-                                        : 'border-gray-200 opacity-40 cursor-not-allowed'
-                                }`}
-                                title="Undo"
-                                aria-label="Undo"
-                            >
-                                ↩️
-                            </button>
-                            <button
-                                type="button"
-                                onClick={redo}
-                                disabled={!canRedo}
-                                className={`w-8 h-8 flex items-center justify-center rounded-full bg-white/90 border-2 shadow-sm backdrop-blur-sm transition-all ${
-                                    canRedo
-                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-gray-400'
-                                        : 'border-gray-200 opacity-40 cursor-not-allowed'
-                                }`}
-                                title="Redo"
-                                aria-label="Redo"
-                            >
-                                ↪️
-                            </button>
-                        </div>
-                    )}
-
                     {!isDrawer && (
-                        <div className="absolute top-2 right-2 bg-black/50 text-white px-3 py-1 rounded-full pointer-events-none text-xs font-bold backdrop-blur-sm animate-pulse">
-                            Watching {artistName || 'Artist'} 🎨
+                        <div className="absolute top-2 right-2 flex items-center gap-1.5 bg-black/70 text-white px-3 py-1 rounded-full pointer-events-none text-xs font-bold backdrop-blur-sm">
+                            <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                            Watching {artistName || 'Artist'}
                         </div>
                     )}
                 </div>
 
                 {/* Mobile Toolbar (Docked below canvas on small screens) */}
                 {isDrawer && (
-                    <div className="w-full h-12 md:hidden bg-white/95 backdrop-blur-md rounded-xl border-2 border-black shadow-[3px_3px_0px_rgba(0,0,0,0.9)] flex items-center justify-between px-3 z-20 shrink-0">
-                        {/* Tools Group */}
-                        <div className="flex gap-1.5">
+                    <div className="w-full md:hidden bg-white/95 backdrop-blur-md rounded-2xl border-[2.5px] border-[#2C2C2C] shadow-[4px_4px_0px_#2C2C2C] grid grid-cols-4 items-center gap-1 p-1.5 z-20 shrink-0 pb-safe">
+                        {/* Tools */}
+                        <div className="col-span-3 flex gap-1">
                             <button
                                 type="button"
                                 onClick={() => setTool('pen')}
-                                className={`p-1.5 rounded-lg transition-all ${tool === 'pen' ? 'bg-black text-white scale-105 shadow-sm' : 'text-gray-500 hover:bg-gray-100'}`}
-                                title="Pen"
+                                aria-pressed={tool === 'pen'}
+                                className={`w-11 h-11 flex items-center justify-center rounded-xl transition-all ${tool === 'pen' ? 'bg-[#2C2C2C] text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'}`}
+                                title="Pen (P)"
                                 aria-label="Pen"
                             >
-                                ✏️
+                                <Pencil aria-hidden="true" className="h-5 w-5" />
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setTool('eraser')}
-                                className={`p-1.5 rounded-lg transition-all ${tool === 'eraser' ? 'bg-black text-white scale-105 shadow-sm' : 'text-gray-500 hover:bg-gray-100'}`}
-                                title="Eraser"
+                                aria-pressed={tool === 'eraser'}
+                                className={`w-11 h-11 flex items-center justify-center rounded-xl transition-all ${tool === 'eraser' ? 'bg-[#2C2C2C] text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'}`}
+                                title="Eraser (E)"
                                 aria-label="Eraser"
                             >
-                                🧹
+                                <Eraser aria-hidden="true" className="h-5 w-5" />
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setTool('fill')}
-                                className={`p-1.5 rounded-lg transition-all ${tool === 'fill' ? 'bg-black text-white scale-105 shadow-sm' : 'text-gray-500 hover:bg-gray-100'}`}
-                                title="Fill"
+                                aria-pressed={tool === 'fill'}
+                                className={`w-11 h-11 flex items-center justify-center rounded-xl transition-all ${tool === 'fill' ? 'bg-[#2C2C2C] text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'}`}
+                                title="Fill (F)"
                                 aria-label="Fill"
                             >
-                                🪣
+                                <PaintBucket aria-hidden="true" className="h-5 w-5" />
                             </button>
                         </div>
 
-                        <div className="w-px h-6 bg-gray-200 mx-1" />
+                        {/* Clear */}
+                        <div className="col-span-1 flex justify-end">
+                            <button
+                                type="button"
+                                onClick={clearCanvas}
+                                className="w-11 h-11 flex items-center justify-center gap-0.5 rounded-xl border-[2px] border-[#2C2C2C] text-red-600 hover:bg-red-50 transition-colors"
+                                title={showClearConfirmation ? 'Tap again to clear' : 'Clear canvas'}
+                                aria-label={showClearConfirmation ? 'Confirm clear canvas' : 'Clear canvas'}
+                            >
+                                {showClearConfirmation
+                                    ? <Check aria-hidden="true" className="h-4 w-4" />
+                                    : <Trash2 aria-hidden="true" className="h-4 w-4" />}
+                                {showClearConfirmation && <span className="text-[8px] font-semibold">Sure?</span>}
+                            </button>
+                        </div>
 
-                        {/* Properties Group */}
-                        <div className="flex gap-3 items-center">
+                        {/* Undo and redo */}
+                        <div className="col-span-2 flex gap-1">
+                            <button
+                                type="button"
+                                onClick={undo}
+                                disabled={!canUndo}
+                                className={`w-11 h-11 flex items-center justify-center rounded-xl border transition-all ${
+                                    canUndo
+                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-[#2C2C2C]'
+                                        : 'border-gray-200 opacity-40 cursor-not-allowed'
+                                }`}
+                                title="Undo (Ctrl/Cmd+Z)"
+                                aria-label="Undo"
+                            >
+                                <Undo2 aria-hidden="true" className="h-5 w-5" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={redo}
+                                disabled={!canRedo}
+                                className={`w-11 h-11 flex items-center justify-center rounded-xl border transition-all ${
+                                    canRedo
+                                        ? 'border-gray-300 hover:bg-gray-100 hover:border-[#2C2C2C]'
+                                        : 'border-gray-200 opacity-40 cursor-not-allowed'
+                                }`}
+                                title="Redo (Ctrl/Cmd+Shift+Z)"
+                                aria-label="Redo"
+                            >
+                                <Redo2 aria-hidden="true" className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        {/* Color and brush size */}
+                        <div className="col-span-2 flex justify-end gap-1">
                             {/* Color Picker Trigger */}
                             <div className="relative">
                                 <button
@@ -801,30 +877,36 @@ function Canvas(props: CanvasProps) {
                                         setShowColorPicker(!showColorPicker);
                                         setShowSizePicker(false);
                                     }}
-                                    className="w-7 h-7 rounded-full border-2 border-black shadow-sm transition-transform active:scale-95"
+                                    className="w-11 h-11 flex items-center justify-center rounded-xl border-2 border-[#2C2C2C] shadow-sm transition-transform active:scale-95"
                                     style={{ backgroundColor: color }}
                                     aria-label="Choose color"
                                 />
                                 {showColorPicker && (
-                                    <div className="absolute bottom-14 left-1/2 -translate-x-1/2 p-3 bg-white/95 backdrop-blur border-2 border-black rounded-2xl shadow-xl grid grid-cols-6 gap-2 w-64 z-30">
-                                        {paletteColors.map((c) => (
-                                            <button
-                                                type="button"
-                                                key={c}
-                                                onClick={() => {
-                                                    setColor(c);
-                                                    if (tool === 'eraser') setTool('pen');
-                                                    setShowColorPicker(false);
-                                                }}
-                                                className={`w-8 h-8 rounded-full border-2 transition-transform ${
-                                                    color === c
-                                                        ? 'border-black scale-110 shadow-sm'
-                                                        : 'border-gray-200 hover:scale-105'
-                                                }`}
-                                                style={{ backgroundColor: c }}
-                                                aria-label={`Color ${c}`}
-                                            />
-                                        ))}
+                                    <div className="absolute bottom-14 right-0 p-3 bg-white/95 backdrop-blur border-[2.5px] border-[#2C2C2C] rounded-2xl shadow-[4px_4px_0px_#2C2C2C] grid grid-cols-6 gap-2 w-64 z-30">
+                                        {paletteColors.map(([name, value]) => {
+                                            const isWhite = value.toLowerCase() === '#ffffff';
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    key={name}
+                                                    onClick={() => {
+                                                        setColor(value);
+                                                        if (tool === 'eraser') setTool('pen');
+                                                        setShowColorPicker(false);
+                                                    }}
+                                                    className={`w-6 h-6 rounded-full border transition-transform ${
+                                                        color === value
+                                                            ? 'border-[#2C2C2C] shadow-sm ring-2 ring-yellow-300'
+                                                            : isWhite
+                                                                ? 'border-[#2C2C2C] hover:scale-105'
+                                                                : 'border-[#2C2C2C]/30 hover:scale-105'
+                                                    }`}
+                                                    style={{ backgroundColor: value }}
+                                                    title={colorName(name)}
+                                                    aria-label={`Color ${colorName(name)}`}
+                                                />
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </div>
@@ -837,7 +919,7 @@ function Canvas(props: CanvasProps) {
                                         setShowSizePicker(!showSizePicker);
                                         setShowColorPicker(false);
                                     }}
-                                    className="w-7 h-7 rounded-full bg-gray-50 flex items-center justify-center border border-gray-300 hover:border-black transition-all active:scale-95"
+                                    className="w-11 h-11 rounded-xl bg-gray-50 flex items-center justify-center border border-gray-300 hover:border-[#2C2C2C] transition-all active:scale-95"
                                     aria-label="Choose brush size"
                                 >
                                     <div
@@ -849,7 +931,7 @@ function Canvas(props: CanvasProps) {
                                     />
                                 </button>
                                 {showSizePicker && (
-                                    <div className="absolute bottom-14 left-1/2 -translate-x-1/2 p-3 bg-white/95 backdrop-blur border-2 border-black rounded-2xl shadow-xl flex gap-3 z-30">
+                                    <div className="absolute bottom-14 right-0 p-3 bg-white/95 backdrop-blur border-[2.5px] border-[#2C2C2C] rounded-2xl shadow-[4px_4px_0px_#2C2C2C] flex gap-3 z-30">
                                         {BRUSH_SIZES.map((size) => (
                                             <button
                                                 type="button"
@@ -858,9 +940,9 @@ function Canvas(props: CanvasProps) {
                                                     setThickness(size);
                                                     setShowSizePicker(false);
                                                 }}
-                                                className={`w-10 h-10 flex items-center justify-center rounded-full border-2 transition-all ${
+                                                className={`w-11 h-11 flex items-center justify-center rounded-full border-2 transition-all ${
                                                     thickness === size
-                                                        ? 'border-black bg-yellow-100'
+                                                        ? 'border-[#2C2C2C] bg-yellow-100'
                                                         : 'border-transparent hover:bg-gray-100'
                                                 }`}
                                                 aria-label={`Brush size ${size}`}
@@ -879,18 +961,6 @@ function Canvas(props: CanvasProps) {
                             </div>
                         </div>
 
-                        {/* Clear Button */}
-                        <div className="pl-2 border-l border-gray-200">
-                            <button
-                                type="button"
-                                onClick={clearCanvas}
-                                className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors text-sm"
-                                title="Clear"
-                                aria-label="Clear Canvas"
-                            >
-                                🗑️
-                            </button>
-                        </div>
                     </div>
                 )}
             </div>

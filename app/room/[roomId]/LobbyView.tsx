@@ -3,14 +3,16 @@
 import { useRouter } from 'next/navigation';
 import { Player, Room } from '@/app/_types/game';
 import { DEFAULT_SETTINGS, GAME_LIMITS } from '@/app/_config/gameConfig';
+import { GAME_MODE_CONFIG } from '@/app/_lib/gameModes';
 import { supabase } from '@/lib/supabase';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import SettingsPanel from './SettingsPanel';
 import GlobalControls from '@/app/_components/GlobalControls';
 import Button from '@/app/_components/ui/Button';
 import { useToast } from '@/app/_components/ui/Toast';
 import PlayerAvatar from '@/app/_components/ui/PlayerAvatar';
 import logger from '@/app/_lib/logger';
+import { Check, Copy, Crown, Link2, Pencil, Users, X } from 'lucide-react';
 
 interface LobbyViewProps {
     room: Room;
@@ -21,6 +23,8 @@ interface LobbyViewProps {
 export default function LobbyView({ room, players: rawPlayers, currentPlayerId }: LobbyViewProps) {
     const [kickConfirm, setKickConfirm] = useState<string | null>(null);
     const [kickedPlayerIds, setKickedPlayerIds] = useState<Set<string>>(new Set());
+    const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+    const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Optimistically filter out players we just kicked
     const players = rawPlayers.filter(p => !kickedPlayerIds.has(p.id));
@@ -102,12 +106,20 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
         }
     };
 
-    const copyLink = async () => {
+    useEffect(() => () => {
+        if (copyFeedbackTimer.current) clearTimeout(copyFeedbackTimer.current);
+    }, []);
+
+    const copyText = async (value: string, copiedItem: 'code' | 'link') => {
         try {
-            await navigator.clipboard.writeText(window.location.href);
-            toast.success('Invite link copied!');
+            await navigator.clipboard.writeText(value);
+            setCopied(copiedItem);
+            if (copyFeedbackTimer.current) clearTimeout(copyFeedbackTimer.current);
+            copyFeedbackTimer.current = setTimeout(() => setCopied(null), 1600);
         } catch {
-            toast.error('Could not copy link. Copy the URL from your address bar.');
+            toast.error(copiedItem === 'code'
+                ? 'Could not copy code. Please select and copy it.'
+                : 'Could not copy link. Copy the URL from your address bar.');
         }
     };
 
@@ -128,123 +140,160 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
     };
 
     const openSlots = Math.max(0, maxPlayers - players.length);
+    const visibleOpenSlots = Math.min(openSlots, 4);
+    const hiddenOpenSlots = openSlots - visibleOpenSlots;
+    const activeMode = room.settings?.game_mode || DEFAULT_SETTINGS.game_mode;
 
     return (
-        <div className="flex flex-col items-center min-h-dvh p-4 pt-safe pb-safe">
-            {/* Flow-based Top Bar */}
-            <header className="w-full max-w-2xl flex items-center justify-end mb-3 shrink-0 z-20">
+        <div className="flex min-h-dvh flex-col items-center bg-paper p-4 pt-safe pb-safe">
+            <header className="z-20 mb-4 flex w-full max-w-6xl shrink-0 items-center justify-between gap-3">
+                <button
+                    onClick={handleLeaveRoom}
+                    className="inline-flex items-center gap-2 rounded-full border-[2.5px] border-[#2C2C2C] bg-white px-3.5 py-1.5 font-heading text-sm font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] ink-press"
+                    title="Leave party and return home"
+                >
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#2C2C2C] bg-[#FACC15]">
+                        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                    </span>
+                    <span>Doodle Party</span>
+                </button>
                 <GlobalControls
                     onLeaveRoom={handleLeaveRoom}
                 />
             </header>
 
-            <div className="max-w-2xl w-full flex-1 flex flex-col">
-                {/* Header */}
-                <div className="sketchy-border bg-white p-5 sm:p-6 mb-5 text-center relative shadow-[4px_4px_0px_#2C2C2C]">
-                    <h1 className="font-display mb-2" style={{ fontSize: 'var(--text-fluid-heading)' }}>
-                        Party Code:{' '}
-                        <span className="text-blue-600 font-mono font-bold tracking-wider tabular-nums">
-                            {room.room_code}
-                        </span>
-                    </h1>
-                    <button onClick={copyLink} className="text-sm font-bold underline text-[#666666] hover:text-[#2C2C2C]">
-                        Copy Invite Link 📋
-                    </button>
-                </div>
+            <main className="w-full max-w-6xl flex-1">
+                <section className="mb-6 flex flex-col gap-4 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-5 shadow-[6px_6px_0px_#2C2C2C] sm:flex-row sm:items-center sm:justify-between sm:p-6">
+                    <div className="min-w-0">
+                        <p className="mb-1 text-xs font-bold uppercase tracking-wide text-[#666666]">Your party ticket</p>
+                        <h1 className="font-display text-2xl font-bold text-[#2C2C2C] sm:text-3xl">
+                            <span className="font-mono tabular-nums">#{room.room_code}</span>
+                        </h1>
+                        <p className="mt-1 text-sm font-semibold text-[#666666]">
+                            {GAME_MODE_CONFIG[activeMode].name} <span aria-hidden="true">•</span> {players.length}/{maxPlayers} players
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <button
+                            onClick={() => void copyText(room.room_code, 'code')}
+                            className="inline-flex items-center gap-2 rounded-xl border-2 border-[#2C2C2C] bg-yellow-300 px-4 py-2.5 font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2C2C2C] active:translate-y-0.5 active:shadow-none"
+                        >
+                            {copied === 'code' ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}
+                            {copied === 'code' ? 'Copied!' : 'Copy Code'}
+                        </button>
+                        <button
+                            onClick={() => void copyText(window.location.href, 'link')}
+                            className="inline-flex items-center gap-2 rounded-xl border-2 border-[#2C2C2C] bg-white px-4 py-2.5 font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2C2C2C] active:translate-y-0.5 active:shadow-none"
+                        >
+                            {copied === 'link' ? <Check aria-hidden="true" className="h-4 w-4" /> : <Link2 aria-hidden="true" className="h-4 w-4" />}
+                            {copied === 'link' ? 'Copied!' : 'Copy Invite Link'}
+                        </button>
+                    </div>
+                </section>
 
-                {/* Settings Panel */}
-                <SettingsPanel room={room} isHost={isHost || false} />
-
-                {/* Player Count & Open Slots Indicator */}
-                <div className="flex flex-wrap items-center justify-center gap-2 mb-4 text-sm font-semibold text-[#666666] tabular-nums">
-                    <span>
-                        {players.length} / {maxPlayers} players
-                    </span>
-                    {isFull ? (
-                        <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-600 border border-red-300 text-xs font-bold">
-                            Party Full!
-                        </span>
-                    ) : (
-                        <span className="px-2.5 py-0.5 rounded-full bg-paper-warm border border-[#2C2C2C]/20 text-xs font-bold text-[#2C2C2C]">
-                            Open slots: {openSlots}
-                        </span>
-                    )}
-                </div>
-
-                {/* Players Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
-                    {players.map(p => (
-                        <div key={p.id} className="sketchy-border p-3 sm:p-4 bg-white flex flex-col items-center relative group shadow-[3px_3px_0px_#2C2C2C]">
-                            <div className="relative mb-2">
-                                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden border-2 border-[#2C2C2C] bg-paper-warm">
-                                    <PlayerAvatar
-                                        avatar={p.avatar}
-                                        fallbackSeed={p.id}
-                                        alt={p.display_name}
-                                        size={96}
-                                    />
-                                </div>
-                                {/* Online/Offline Indicator */}
-                                <div
-                                    className={`absolute bottom-0 right-0 w-5 h-5 rounded-full border-2 border-white shadow-md ${p.is_connected ? 'bg-green-500' : 'bg-[#A1A1AA]'
-                                        }`}
-                                    title={p.is_connected ? 'Online' : 'Offline'}
-                                />
-                                {p.is_host && (
-                                    <div className="absolute -bottom-2 left-1/2 transform -translate-x-1/2 text-[10px] font-display bg-[#2C2C2C] text-white border border-white px-2 py-0.5 rounded-full shadow-md font-bold tracking-wider z-10" title="Host">
-                                        HOST
-                                    </div>
+                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+                    <section className="min-w-0 lg:col-span-7" aria-labelledby="roster-heading">
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                            <h2 id="roster-heading" className="font-display text-xl font-bold text-[#2C2C2C]">Player Roster</h2>
+                            <div className="flex items-center gap-2 text-sm font-semibold text-[#666666]">
+                                <span className="tabular-nums">{players.length}/{maxPlayers} players</span>
+                                {isFull ? (
+                                    <span className="rounded-full border border-red-300 bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">Party Full</span>
+                                ) : (
+                                    <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-2.5 py-0.5 text-xs font-bold text-[#2C2C2C]">{openSlots} open</span>
                                 )}
                             </div>
-                            <div className="font-bold text-base sm:text-lg truncate max-w-full">{p.display_name}</div>
+                        </div>
 
-                            {isHost && p.id !== currentPlayerId && (
-                                <button
-                                    onClick={() => setKickConfirm(p.id)}
-                                    className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center border-2 border-[#2C2C2C] text-xs hover:scale-110 z-10"
-                                    title="Kick Player"
-                                    aria-label={`Kick ${p.display_name}`}
+                        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                            {players.map(player => (
+                                <article key={player.id} className="group relative flex min-w-0 flex-col items-center rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white px-3 pb-4 pt-12 text-center shadow-[3px_3px_0px_#2C2C2C]">
+                                    {player.is_host && (
+                                        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border-2 border-[#2C2C2C] bg-[#2C2C2C] px-2 py-1 text-[10px] font-bold tracking-wide text-white">
+                                            <Crown aria-hidden="true" className="h-3 w-3" />
+                                            HOST
+                                        </span>
+                                    )}
+                                    {isHost && player.id !== currentPlayerId && (
+                                        <button
+                                            onClick={() => setKickConfirm(player.id)}
+                                            className="absolute right-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#2C2C2C] bg-red-500 text-white transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2C2C2C] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                                            title="Kick player"
+                                            aria-label={`Kick ${player.display_name}`}
+                                        >
+                                            <X aria-hidden="true" className="h-4 w-4" />
+                                        </button>
+                                    )}
+                                    <div className="relative mb-3">
+                                        <div className="h-20 w-20 overflow-hidden rounded-full border-2 border-[#2C2C2C] bg-paper-warm sm:h-24 sm:w-24">
+                                            <PlayerAvatar
+                                                avatar={player.avatar}
+                                                fallbackSeed={player.id}
+                                                alt={player.display_name}
+                                                size={96}
+                                            />
+                                        </div>
+                                        <span
+                                            className={`absolute bottom-0 right-0 h-5 w-5 rounded-full border-2 border-white shadow-md ${player.is_connected ? 'bg-green-500' : 'bg-[#A1A1AA]'}`}
+                                            title={player.is_connected ? 'Online' : 'Offline'}
+                                            aria-label={player.is_connected ? 'Online' : 'Offline'}
+                                        />
+                                    </div>
+                                    <p className="max-w-full truncate font-bold text-base text-[#2C2C2C] sm:text-lg">{player.display_name}</p>
+                                    {player.id === currentPlayerId && (
+                                        <span className="mt-2 rounded-full bg-[#FACC15] px-2.5 py-0.5 text-xs font-bold text-[#2C2C2C]">(You)</span>
+                                    )}
+                                </article>
+                            ))}
+
+                            {Array.from({ length: visibleOpenSlots }, (_, index) => (
+                                <div key={`open-${index}`} className="flex min-h-40 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#2C2C2C]/45 bg-white/50 p-4 text-center text-[#666666]">
+                                    <Users aria-hidden="true" className="mb-2 h-6 w-6" />
+                                    <span className="font-bold">Open seat</span>
+                                </div>
+                            ))}
+                        </div>
+
+                        {hiddenOpenSlots > 0 && (
+                            <p className="mt-3 text-center text-sm font-semibold text-[#666666]">+{hiddenOpenSlots} more open seats</p>
+                        )}
+                        {players.length < GAME_LIMITS.MIN_PLAYERS_TO_START && (
+                            <p className="mt-4 text-center text-sm font-semibold text-[#666666]">Waiting for players...</p>
+                        )}
+
+                        <div className="mt-6 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-3 text-center shadow-[4px_4px_0px_#2C2C2C]">
+                            {isHost ? (
+                                <Button
+                                    onClick={startGame}
+                                    disabled={starting || players.length < GAME_LIMITS.MIN_PLAYERS_TO_START}
+                                    size="xl"
+                                    fullWidth
+                                    animate={players.length >= GAME_LIMITS.MIN_PLAYERS_TO_START}
                                 >
-                                    ✕
-                                </button>
+                                    {players.length < GAME_LIMITS.MIN_PLAYERS_TO_START ? `Need ${GAME_LIMITS.MIN_PLAYERS_TO_START}+ Players` : 'Start Game'}
+                                </Button>
+                            ) : (
+                                <div className="font-display text-lg font-bold text-[#666666]">
+                                    Host is picking settings...
+                                </div>
                             )}
                         </div>
-                    ))}
-                </div>
+                    </section>
 
-                {players.length < GAME_LIMITS.MIN_PLAYERS_TO_START && (
-                    <p className="text-center text-sm font-semibold text-[#666666] mb-4">
-                        Waiting for players...
-                    </p>
-                )}
-
-                {/* Actions */}
-                <div className="text-center pb-4">
-                    {isHost ? (
-                        <Button
-                            onClick={startGame}
-                            disabled={starting || players.length < GAME_LIMITS.MIN_PLAYERS_TO_START}
-                            size="xl"
-                            animate={players.length >= GAME_LIMITS.MIN_PLAYERS_TO_START}
-                        >
-                            {players.length < GAME_LIMITS.MIN_PLAYERS_TO_START ? `Need ${GAME_LIMITS.MIN_PLAYERS_TO_START}+ Players` : 'Start Game! 🚀'}
-                        </Button>
-                    ) : (
-                        <div className="text-lg sm:text-xl font-display text-[#666666] animate-pulse">
-                            Host is getting the party started...
-                        </div>
-                    )}
+                    <aside className="min-w-0 lg:col-span-5 lg:sticky lg:top-4">
+                        <SettingsPanel room={room} isHost={Boolean(isHost)} playerCount={players.length} />
+                    </aside>
                 </div>
-            </div>
+            </main>
 
             {/* Kick Modal */}
             {kickConfirm && (
                 <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white sketchy-border p-6 max-w-sm w-full text-center shadow-[6px_6px_0px_#2C2C2C]">
-                        <h3 className="text-xl font-display mb-4">Kick this player?</h3>
-                        <div className="flex gap-4 justify-center">
-                            <button onClick={() => setKickConfirm(null)} className="px-4 py-2 bg-white rounded-lg font-bold ink-press">Cancel</button>
-                            <button onClick={() => kickPlayer(kickConfirm)} className="px-4 py-2 bg-red-500 text-white rounded-lg font-bold ink-press">Kick!</button>
+                    <div className="w-full max-w-sm rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-6 text-center shadow-[6px_6px_0px_#2C2C2C]">
+                        <h3 className="mb-4 font-display text-xl font-bold text-[#2C2C2C]">Kick this player?</h3>
+                        <div className="flex justify-center gap-4">
+                            <button onClick={() => setKickConfirm(null)} className="rounded-xl border-2 border-[#2C2C2C] bg-white px-4 py-2 font-bold text-[#2C2C2C] ink-press">Cancel</button>
+                            <button onClick={() => void kickPlayer(kickConfirm)} className="rounded-xl border-2 border-[#2C2C2C] bg-red-500 px-4 py-2 font-bold text-white ink-press">Kick!</button>
                         </div>
                     </div>
                 </div>
