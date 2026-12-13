@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect } from 'react';
+import { GAME_LIMITS } from '@/app/_config/gameConfig';
 
 interface Message {
     id?: string;
@@ -12,20 +13,21 @@ interface Message {
 interface ChatPanelProps {
     messages: Message[];
     isDrawer: boolean;
-    isSpectator?: boolean; // Spectators can watch but not guess
+    isSpectator?: boolean;
     guess: string;
     onGuessChange: (value: string) => void;
     onSubmitGuess: (e: React.FormEvent) => void;
     isOpen: boolean;
-    onToggle: () => void; // Changed from onClose to onToggle
+    onToggle: () => void;
+    unreadCount?: number;
+    /** When true, renders the full chat body inline inside a parent container (e.g. tablet tab) */
+    embedded?: boolean;
 }
 
-const PEEK_HEIGHT = 48; // Height of the peek bar in pixels
-
 /**
- * ChatPanel - Chat sidebar for guesses and messages
- * Mobile: Peek-style bottom sheet (always shows peek bar, swipe/tap to expand)
- * Desktop: Fixed sidebar
+ * ChatPanel - Adaptive chat & guess input.
+ * - Mobile (<768px): Bottom guess bar + toggleable chat history drawer with unread badge.
+ * - Embedded (768px-1023px tablet tab) / Wide (1024px+): Full scrollable message log + input.
  */
 function ChatPanel({
     messages,
@@ -36,154 +38,205 @@ function ChatPanel({
     onSubmitGuess,
     isOpen,
     onToggle,
+    unreadCount = 0,
+    embedded = false,
 }: ChatPanelProps) {
-    const chatRef = useRef<HTMLDivElement>(null);
-    const panelRef = useRef<HTMLDivElement>(null);
-
-    // Swipe gesture handling
-    const touchStartY = useRef<number>(0);
-    const [isDragging, setIsDragging] = useState(false);
+    const mobileChatRef = useRef<HTMLDivElement>(null);
+    const desktopChatRef = useRef<HTMLDivElement>(null);
 
     // Auto-scroll to bottom on new messages
     useEffect(() => {
-        if (chatRef.current && isOpen) {
-            chatRef.current.scrollTop = chatRef.current.scrollHeight;
+        if (mobileChatRef.current && isOpen) {
+            mobileChatRef.current.scrollTop = mobileChatRef.current.scrollHeight;
+        }
+        if (desktopChatRef.current) {
+            desktopChatRef.current.scrollTop = desktopChatRef.current.scrollHeight;
         }
     }, [messages, isOpen]);
 
-    // Get most recent message for peek preview
-    const recentMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-    const unreadCount = messages.filter(m => m.is_correct).length;
-
-    // Touch handlers for swipe gesture
-    const handleTouchStart = useCallback((e: React.TouchEvent) => {
-        touchStartY.current = e.touches[0].clientY;
-        setIsDragging(true);
-    }, []);
-
-    const handleTouchEnd = useCallback((e: React.TouchEvent) => {
-        if (!isDragging) return;
-
-        const touchEndY = e.changedTouches[0].clientY;
-        const deltaY = touchStartY.current - touchEndY;
-
-        // Swipe up: open, Swipe down: close
-        if (Math.abs(deltaY) > 50) {
-            if (deltaY > 0 && !isOpen) {
-                if (onToggle) onToggle(); // Swipe up - open
-            } else if (deltaY < 0 && isOpen) {
-                if (onToggle) onToggle(); // Swipe down - close
-            }
+    const renderMessages = () => {
+        if (messages.length === 0) {
+            return (
+                <div className="text-center text-[#666666] py-8">
+                    <p className="text-2xl mb-2">💬</p>
+                    <p className="text-sm">No guesses yet...</p>
+                </div>
+            );
         }
 
-        setIsDragging(false);
-    }, [isDragging, isOpen, onToggle]);
-
-    return (
-        <>
-            {/* Mobile: Persistent Bottom Input Bar (No Peek) */}
-            {/* Mobile: Persistent Bottom Chat (No Peek) */}
-            <div className="md:hidden fixed inset-x-0 bottom-0 z-30 pointer-events-none pb-safe">
-                {isSpectator ? (
-                    <div className="p-3 text-center pointer-events-auto bg-purple-100/90 backdrop-blur-sm border-t-2 border-dashed border-purple-300">
-                        <span className="font-bold text-purple-600">👀 Spectator Mode - You can watch but not guess</span>
-                    </div>
-                ) : !isDrawer ? (
-                    <form
-                        onSubmit={onSubmitGuess}
-                        className="p-2 flex gap-2 items-center pointer-events-auto bg-gradient-to-t from-white via-white/80 to-transparent"
-                    >
-                        <input
-                            className="flex-1 border-2 border-black rounded px-3 py-2 font-inherit focus:ring-2 focus:ring-yellow-200/50 outline-none bg-white text-sm shadow-[2px_2px_0px_rgba(0,0,0,0.1)] transition-all"
-                            placeholder="Type a guess..."
-                            value={guess}
-                            onChange={e => onGuessChange(e.target.value)}
-                            maxLength={30}
-                            aria-label="Enter your guess"
-                        />
-                        <button
-                            type="submit"
-                            className="py-2 px-5 text-sm font-bold shadow-[2px_2px_0px_rgba(0,0,0,1)] active:translate-y-[1px] active:shadow-none transition-all border-2 border-black bg-yellow-300 rounded"
-                            aria-label="Send"
-                        >
-                            Send
-                        </button>
-                    </form>
+        return messages.map((m, i) => (
+            <div
+                key={m.id || i}
+                className={`text-sm px-1.5 py-0.5 rounded ${m.is_correct
+                    ? 'text-green-700 font-bold bg-green-50'
+                    : 'text-[#2C2C2C]'
+                    }`}
+            >
+                <span className="font-semibold">{m.name}: </span>
+                {m.is_correct ? (
+                    <span>🎉 Guessed correctly!</span>
                 ) : (
-                    <div className="p-3 text-center pointer-events-auto bg-white/90 backdrop-blur-sm border-t-2 border-dashed border-gray-300">
-                        <span className="font-bold text-gray-500 animate-pulse">✏️ You are drawing!</span>
-                    </div>
+                    <span className="break-words">{m.guess_text}</span>
                 )}
             </div>
+        ));
+    };
 
-            {/* Desktop: Fixed Sidebar (unchanged) */}
-            <div className="hidden md:flex md:flex-col md:w-80 md:flex-shrink-0 md:sketchy-border md:border-2 md:shadow-md md:bg-white">
-                {/* Messages List */}
+    const renderInput = (compact: boolean) => {
+        if (isSpectator) {
+            return (
+                <div className="p-2.5 border-t-2 border-dashed border-purple-300 font-bold text-center text-xs sm:text-sm text-purple-700 bg-purple-50">
+                    👀 Spectator Mode — Watch only
+                </div>
+            );
+        }
+
+        if (isDrawer) {
+            return (
+                <div className="p-2.5 border-t-2 border-dashed border-[#D9D0BE] font-bold text-center text-xs sm:text-sm text-[#666666] bg-paper-warm">
+                    ✏️ You are drawing!
+                </div>
+            );
+        }
+
+        return (
+            <form
+                onSubmit={onSubmitGuess}
+                className={`flex gap-2 items-center shrink-0 ${compact ? 'p-2 bg-white border-t-2 border-[#2C2C2C]' : 'p-3 border-t-2 border-dashed border-[#D9D0BE] bg-paper-warm'}`}
+            >
+                <input
+                    className="flex-1 min-w-0 border-2 border-[#2C2C2C] rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-4 focus:ring-yellow-200 transition-all"
+                    placeholder="Type a guess..."
+                    value={guess}
+                    onChange={e => onGuessChange(e.target.value)}
+                    maxLength={GAME_LIMITS.MAX_GUESS_LENGTH}
+                    aria-label="Enter your guess"
+                />
+                <button
+                    type="submit"
+                    className="py-2 px-4 text-sm font-display font-bold bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] rounded-lg shrink-0 ink-press"
+                    aria-label="Send guess"
+                >
+                    Send
+                </button>
+            </form>
+        );
+    };
+
+    if (embedded) {
+        return (
+            <div className="flex flex-col flex-1 min-h-0 bg-white">
                 <div
-                    className="flex-1 overflow-y-auto p-2 space-y-2 bg-paper"
-                    ref={chatRef}
+                    className="flex-1 overflow-y-auto p-2.5 space-y-1.5 bg-paper"
+                    ref={desktopChatRef}
                     role="log"
                     aria-label="Chat messages"
                 >
-                    {messages.length === 0 ? (
-                        <div className="text-center text-gray-400 py-8">
-                            <p className="text-2xl mb-2">💬</p>
-                            <p className="text-sm">No guesses yet...</p>
-                        </div>
-                    ) : (
-                        messages.map((m, i) => (
-                            <div
-                                key={m.id || i}
-                                className={`text-sm px-1 py-0.5 ${m.is_correct
-                                    ? 'text-green-700 font-bold'
-                                    : 'text-gray-700'
-                                    }`}
-                            >
-                                <span className="font-semibold">{m.name}: </span>
-                                {m.is_correct ? (
-                                    <span>🎉 Guessed correctly!</span>
-                                ) : (
-                                    m.guess_text
-                                )}
-                            </div>
-                        ))
-                    )}
+                    {renderMessages()}
                 </div>
+                {renderInput(false)}
+            </div>
+        );
+    }
 
-                {/* Input Area */}
-                {isSpectator ? (
-                    <div className="p-2 border-t font-bold text-center text-purple-600 bg-purple-50">
-                        👀 Spectator Mode
-                    </div>
-                ) : !isDrawer ? (
-                    <form
-                        onSubmit={onSubmitGuess}
-                        className="p-3 border-t-2 border-dashed border-gray-300 bg-white/50 backdrop-blur-sm flex gap-2 shrink-0 items-center transition-all"
-                    >
-                        <input
-                            className="flex-1 border-2 border-black rounded px-3 py-2 font-inherit focus:ring-4 focus:ring-yellow-200/50 outline-none bg-white shadow-sm transition-all"
-                            placeholder="Type a guess..."
-                            value={guess}
-                            onChange={e => onGuessChange(e.target.value)}
-                            maxLength={30}
-                            aria-label="Enter your guess"
-                        />
-                        <button
-                            type="submit"
-                            className="py-2 px-5 text-sm font-bold shadow-[2px_2px_0px_rgba(0,0,0,1)] active:translate-y-[1px] active:shadow-none transition-all border-2 border-black bg-yellow-300 rounded shrink-0"
-                        >
-                            Send
-                        </button>
-                    </form>
-                ) : (
-                    <div className="p-2 border-t font-bold text-center text-gray-500 bg-gray-100">
-                        Draw the word!
+    return (
+        <>
+            {/* Mobile (<768px): Drawer + Persistent Bottom Bar */}
+            <div className="md:hidden shrink-0 z-30 bg-white pb-safe">
+                {/* Expandable Chat History Drawer */}
+                {isOpen && (
+                    <div className="fixed inset-x-0 bottom-[56px] pb-safe z-40 px-2">
+                        <div className="bg-white border-2 border-[#2C2C2C] rounded-t-xl shadow-[0_-4px_16px_rgba(44,44,44,0.18)] flex flex-col max-h-[45dvh]">
+                            <div className="flex items-center justify-between px-3 py-2 border-b-2 border-[#E8E0CF] bg-paper-warm rounded-t-xl">
+                                <span className="font-display font-bold text-sm text-[#2C2C2C]">
+                                    💬 Chat History ({messages.length})
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={onToggle}
+                                    className="px-2 py-0.5 text-xs font-bold rounded border border-[#2C2C2C] bg-white hover:bg-paper-muted"
+                                    aria-label="Close chat history"
+                                >
+                                    Close ✕
+                                </button>
+                            </div>
+                            <div
+                                ref={mobileChatRef}
+                                className="flex-1 overflow-y-auto p-2.5 space-y-1.5 bg-paper min-h-[120px]"
+                                role="log"
+                                aria-label="Chat messages"
+                            >
+                                {renderMessages()}
+                            </div>
+                        </div>
                     </div>
                 )}
+
+                {/* Bottom Guess / Status Bar + Chat Drawer Toggle */}
+                <div className="flex items-stretch border-t-2 border-[#2C2C2C] bg-white">
+                    <button
+                        type="button"
+                        onClick={onToggle}
+                        className={`relative px-3 flex items-center justify-center gap-1 border-r-2 border-[#2C2C2C] font-bold text-xs shrink-0 transition-colors ${isOpen ? 'bg-yellow-200 text-[#2C2C2C]' : 'bg-paper-warm text-[#2C2C2C] hover:bg-paper-muted'
+                            }`}
+                        aria-label={isOpen ? 'Hide chat history' : 'Show chat history'}
+                        aria-expanded={isOpen}
+                    >
+                        <span>💬</span>
+                        <span className="hidden xs:inline">Chat</span>
+                        {unreadCount > 0 && !isOpen && (
+                            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold tabular-nums flex items-center justify-center border border-[#2C2C2C]">
+                                {unreadCount > 99 ? '99+' : unreadCount}
+                            </span>
+                        )}
+                    </button>
+
+                    <div className="flex-1 min-w-0">
+                        {isSpectator ? (
+                            <div className="p-2.5 text-center text-xs font-bold text-purple-700 bg-purple-50">
+                                👀 Spectator Mode — Watch only
+                            </div>
+                        ) : !isDrawer ? (
+                            <form onSubmit={onSubmitGuess} className="p-1.5 flex gap-1.5 items-center bg-white">
+                                <input
+                                    className="flex-1 min-w-0 border-2 border-[#2C2C2C] rounded-lg px-2.5 py-1.5 text-sm bg-paper focus:outline-none focus:ring-2 focus:ring-yellow-200"
+                                    placeholder="Type a guess..."
+                                    value={guess}
+                                    onChange={e => onGuessChange(e.target.value)}
+                                    maxLength={GAME_LIMITS.MAX_GUESS_LENGTH}
+                                    aria-label="Enter your guess"
+                                />
+                                <button
+                                    type="submit"
+                                    className="py-1.5 px-3.5 text-sm font-display font-bold bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] rounded-lg shrink-0 ink-press"
+                                    aria-label="Send"
+                                >
+                                    Send
+                                </button>
+                            </form>
+                        ) : (
+                            <div className="p-2.5 text-center text-xs font-bold text-[#666666] bg-paper-warm">
+                                ✏️ You are drawing!
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {/* Wide (1024px+): Fixed Right Sidebar */}
+            <div className="hidden lg:flex lg:flex-col lg:w-80 lg:shrink-0 lg:sketchy-border lg:shadow-[4px_4px_0px_#2C2C2C] lg:bg-white lg:overflow-hidden">
+                <div
+                    className="flex-1 overflow-y-auto p-3 space-y-1.5 bg-paper"
+                    ref={desktopChatRef}
+                    role="log"
+                    aria-label="Chat messages"
+                >
+                    {renderMessages()}
+                </div>
+                {renderInput(false)}
             </div>
         </>
     );
 }
 
 export default React.memo(ChatPanel);
-

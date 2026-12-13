@@ -12,14 +12,14 @@ interface WordSelectorProps {
 
 /**
  * WordSelector - Modal for drawer to pick a word at the start of their turn
- * Shows difficulty badges and bonus points for each word choice
+ * Shows difficulty badges for each word choice
  */
 function WordSelector({ words, timeLeft, onSelectWord }: WordSelectorProps) {
     return (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[100] backdrop-blur-sm transition-opacity p-4 animate-fade-in">
             <div className="sketchy-border bg-white p-4 md:p-8 text-center animate-wobble shadow-xl w-full max-w-xl">
                 <h2 className="text-xl md:text-2xl mb-1 font-bold">Pick Your Challenge! 🎯</h2>
-                <p className="text-sm text-gray-500 mb-3">Harder words = more bonus points!</p>
+                <p className="text-sm text-gray-500 mb-3">Choose a word that fits your style.</p>
 
                 {/* Countdown Timer */}
                 <div
@@ -62,10 +62,6 @@ function WordSelector({ words, timeLeft, onSelectWord }: WordSelectorProps) {
                                         {choice.word}
                                     </span>
 
-                                    {/* Bonus Points */}
-                                    <div className="text-sm font-bold text-gray-600 bg-yellow-100 px-2 py-1 rounded-full border border-yellow-400">
-                                        +{choice.bonusPoints} pts
-                                    </div>
                                 </div>
                             </button>
                         );

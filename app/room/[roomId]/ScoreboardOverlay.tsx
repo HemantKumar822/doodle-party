@@ -1,4 +1,7 @@
-import { Player } from "@/app/_types/game";
+import type { GameMode, Player } from "@/app/_types/game";
+import { GAME_TIMERS } from "@/app/_config/gameConfig";
+import { getScoreboardDuration } from "@/app/_lib/gameModes";
+import { useAudio } from "@/app/_contexts/AudioContext";
 import Button from "@/app/_components/ui/Button";
 import { useState, useEffect, useRef, useCallback } from "react";
 
@@ -6,7 +9,8 @@ interface ScoreboardOverlayProps {
     players: Player[];
     word: string;
     nextDrawerName: string;
-    timeLeft: number;
+    timeLeft?: number;
+    gameMode?: GameMode;
     isHost: boolean;
     isGameOver: boolean;
     onContinue?: () => void;
@@ -59,14 +63,20 @@ export default function ScoreboardOverlay({
     word,
     nextDrawerName,
     timeLeft,
+    gameMode,
     isHost,
     isGameOver,
     onContinue,
     onNextTurn
 }: ScoreboardOverlayProps) {
-    const initialDuration = timeLeft > 0 ? timeLeft : 15;
+    const defaultDuration = getScoreboardDuration(gameMode ?? 'classic');
+    const initialDuration = timeLeft !== undefined && timeLeft > 0
+        ? timeLeft
+        : defaultDuration;
     const [countdown, setCountdown] = useState<number>(initialDuration);
     const [hasAdvanced, setHasAdvanced] = useState(false);
+    const { playSound } = useAudio();
+    const roundEndPlayedRef = useRef(false);
 
     const advanceCallback = onContinue ?? onNextTurn;
     const advanceCallbackRef = useRef(advanceCallback);
@@ -76,6 +86,12 @@ export default function ScoreboardOverlay({
         advanceCallbackRef.current = advanceCallback;
     }, [advanceCallback]);
 
+    useEffect(() => {
+        if (roundEndPlayedRef.current) return;
+        roundEndPlayedRef.current = true;
+        playSound('roundEnd');
+    }, [playSound]);
+
     const triggerAdvance = useCallback(() => {
         if (!isHost || isGameOver || hasTriggeredRef.current) return;
         hasTriggeredRef.current = true;
@@ -83,7 +99,7 @@ export default function ScoreboardOverlay({
         advanceCallbackRef.current?.();
     }, [isHost, isGameOver]);
 
-    // Real 15-second auto-advance countdown timer
+    // Auto-advance countdown timer
     useEffect(() => {
         if (isGameOver) return;
 
@@ -100,10 +116,23 @@ export default function ScoreboardOverlay({
                     advanceCallbackRef.current?.();
                 }
             }
-        }, 250);
+        }, GAME_TIMERS.SCOREBOARD_TICK_MS);
 
         return () => clearInterval(interval);
     }, [initialDuration, isHost, isGameOver]);
+
+    const saveDoodle = useCallback(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>('#doodle-canvas');
+        if (!canvas) return;
+
+        const filename = word.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'doodle';
+        const download = document.createElement('a');
+        download.href = canvas.toDataURL('image/png');
+        download.download = `${filename}.png`;
+        document.body.appendChild(download);
+        download.click();
+        download.remove();
+    }, [word]);
 
     // Sort by score
     const sorted = [...players].sort((a, b) => b.score - a.score);
@@ -156,6 +185,14 @@ export default function ScoreboardOverlay({
                         )}
                     </div>
                 )}
+
+                <button
+                    type="button"
+                    onClick={saveDoodle}
+                    className="mt-5 rounded-lg border-2 border-black px-4 py-2 font-bold hover:bg-gray-100 transition-colors"
+                >
+                    Save Doodle (PNG)
+                </button>
             </div>
         </div>
     );

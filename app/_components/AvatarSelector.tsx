@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import Image from 'next/image';
 import { createAvatar } from '@dicebear/core';
 import * as adventurer from '@dicebear/adventurer';
 import * as lorelei from '@dicebear/lorelei';
@@ -125,11 +126,11 @@ export default function AvatarSelector({ value, onChange, size = 80 }: AvatarSel
         return (
             <div className="flex flex-col items-center gap-3">
                 <div className="relative">
-                    <div className="w-24 h-24 rounded-full border-4 border-black bg-gray-50" />
+                    <div className="w-24 h-24 rounded-full border-4 border-[#2C2C2C] bg-paper-warm" />
                 </div>
                 <div className="flex gap-2 flex-wrap justify-center">
                     {[1, 2, 3, 4, 5].map(i => (
-                        <div key={i} className="w-12 h-12 rounded-full border-2 border-gray-200 bg-gray-50" />
+                        <div key={i} className="w-12 h-12 rounded-full border-2 border-[#E5DEC9] bg-paper-warm" />
                     ))}
                 </div>
             </div>
@@ -140,8 +141,8 @@ export default function AvatarSelector({ value, onChange, size = 80 }: AvatarSel
         <div className="flex flex-col items-center gap-3">
             {/* Main Avatar Preview */}
             <div className="relative">
-                <div className="w-24 h-24 rounded-full border-4 border-black bg-white overflow-hidden shadow-lg">
-                    <img src={currentAvatar} alt="Your avatar" className="w-full h-full" />
+                <div className="w-24 h-24 rounded-full border-4 border-[#2C2C2C] bg-white overflow-hidden shadow-lg">
+                    <Image src={currentAvatar} alt="Your avatar" width={size} height={size} unoptimized className="w-full h-full" />
                 </div>
                 <button
                     onClick={randomize}
@@ -164,7 +165,7 @@ export default function AvatarSelector({ value, onChange, size = 80 }: AvatarSel
                             }`}
                         title={s.name}
                     >
-                        <img src={s.svg} alt={s.name} className="w-full h-full" />
+                        <Image src={s.svg} alt={s.name} width={48} height={48} unoptimized className="w-full h-full" />
                     </button>
                 ))}
 

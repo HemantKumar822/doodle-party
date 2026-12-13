@@ -25,20 +25,22 @@ export default function Button({
     ...props
 }: ButtonProps) {
     const baseStyles = `
-        font-bold uppercase tracking-wider
-        border-2 border-black rounded-lg
-        shadow-[4px_4px_0px_rgba(0,0,0,1)]
-        active:translate-y-1 active:shadow-none
+        font-display font-bold uppercase tracking-wider
+        border-2 border-[#2C2C2C] rounded-lg
+        shadow-[4px_4px_0px_#2C2C2C]
+        hover:-translate-x-px hover:-translate-y-px hover:shadow-[5px_5px_0px_#2C2C2C]
+        active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0px_#2C2C2C]
+        focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-yellow-300/70
         transition-all
-        disabled:opacity-50 disabled:cursor-not-allowed disabled:active:translate-y-0 disabled:active:shadow-[4px_4px_0px_rgba(0,0,0,1)]
+        disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-x-0 disabled:hover:translate-y-0 disabled:active:translate-x-0 disabled:active:translate-y-0 disabled:active:shadow-[4px_4px_0px_#2C2C2C]
     `.trim().replace(/\s+/g, ' ');
 
     const variantStyles = {
-        primary: 'bg-yellow-300 hover:bg-yellow-400 text-black',
-        secondary: 'bg-white hover:bg-gray-100 text-black',
-        danger: 'bg-red-500 hover:bg-red-600 text-black',
-        success: 'bg-green-400 hover:bg-green-500 text-black',
-        ghost: 'bg-transparent hover:bg-gray-100 text-black border-transparent shadow-none active:shadow-none',
+        primary: 'bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C]',
+        secondary: 'bg-white hover:bg-[#FFF4E5] text-[#2C2C2C]',
+        danger: 'bg-red-500 hover:bg-red-600 text-white',
+        success: 'bg-green-400 hover:bg-green-500 text-[#2C2C2C]',
+        ghost: 'bg-transparent hover:bg-[#FFF4E5] text-[#2C2C2C] border-transparent shadow-none hover:shadow-none active:shadow-none',
     };
 
     const sizeStyles = {

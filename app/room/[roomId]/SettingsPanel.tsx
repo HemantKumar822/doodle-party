@@ -2,22 +2,20 @@
 
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Room, RoomSettings, DEFAULT_SETTINGS, GameMode } from '@/app/_types/game';
+import { Room, RoomSettings } from '@/app/_types/game';
+import { DEFAULT_SETTINGS, GAME_TIMERS, SETTINGS_OPTIONS } from '@/app/_config/gameConfig';
+import { GAME_MODE_CONFIG, shouldShowHints } from '@/app/_lib/gameModes';
 
 interface SettingsPanelProps {
     room: Room;
     isHost: boolean;
 }
 
-const DRAW_TIME_OPTIONS = [30, 45, 60, 80, 90, 120];
-const ROUNDS_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10];
-const MAX_PLAYERS_OPTIONS = [2, 4, 6, 8, 10, 12, 16];
-const WORD_COUNT_OPTIONS = [2, 3, 4, 5];
-const GAME_MODE_OPTIONS: { value: GameMode; label: string; desc: string }[] = [
-    { value: 'classic', label: '🎨 Classic', desc: 'Standard drawing & guessing' },
-    { value: 'speed', label: '⚡ Speed', desc: 'Faster turns, more pressure!' },
-    { value: 'relay', label: '🔄 Relay', desc: 'Pass the drawing between players' },
-];
+const DRAW_TIME_OPTIONS = SETTINGS_OPTIONS.DRAW_TIME;
+const ROUNDS_OPTIONS = SETTINGS_OPTIONS.ROUNDS;
+const MAX_PLAYERS_OPTIONS = SETTINGS_OPTIONS.MAX_PLAYERS;
+const WORD_COUNT_OPTIONS = SETTINGS_OPTIONS.WORD_COUNT;
+const GAME_MODE_OPTIONS = SETTINGS_OPTIONS.GAME_MODES;
 
 export default function SettingsPanel({ room, isHost }: SettingsPanelProps) {
     const [isOpen, setIsOpen] = useState(false);
@@ -55,31 +53,46 @@ export default function SettingsPanel({ room, isHost }: SettingsPanelProps) {
         setSaving(false);
     };
 
+    const activeMode = settings.game_mode || 'classic';
+    const modeConfig = GAME_MODE_CONFIG[activeMode];
+    const hintsAllowed = shouldShowHints(activeMode);
+
     if (!isHost) {
-        // Non-host sees read-only settings badge
+        // Non-host sees read-only settings summary including mode & hints
         return (
-            <div className="sketchy-border bg-gray-50 p-4 mb-6">
-                <div className="text-sm text-gray-600 text-center">
-                    <span className="font-bold">Game Settings:</span>{' '}
-                    {settings.rounds} rounds • {settings.draw_time}s draw time • {settings.word_count} words
+            <div className="sketchy-border bg-paper-warm p-3 sm:p-4 mb-5">
+                <div className="text-sm text-[#2C2C2C] text-center flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+                    <span className="font-bold">
+                        {modeConfig.emoji} {modeConfig.name}
+                    </span>
+                    <span className="text-[#666666]">•</span>
+                    <span className="tabular-nums">{settings.rounds} rounds</span>
+                    <span className="text-[#666666]">•</span>
+                    <span className="tabular-nums">{settings.draw_time}s draw time</span>
+                    <span className="text-[#666666]">•</span>
+                    <span className="tabular-nums">{settings.word_count} words</span>
+                    <span className="text-[#666666]">•</span>
+                    <span>
+                        Hints: {hintsAllowed ? (settings.hints_enabled ? 'On' : 'Off') : 'Off (Speed)'}
+                    </span>
                 </div>
             </div>
         );
     }
 
     return (
-        <div className="mb-6">
+        <div className="mb-5">
             <button
                 onClick={() => setIsOpen(!isOpen)}
-                className="w-full sketchy-border bg-white p-3 flex items-center justify-between hover:bg-gray-50 transition-colors"
+                className="w-full sketchy-border bg-white p-3 flex items-center justify-between hover:bg-paper-warm transition-colors"
             >
-                <span className="font-bold text-lg">⚙️ Game Settings</span>
+                <span className="font-display font-bold text-lg">⚙️ Game Settings</span>
                 <span className={`transform transition-transform ${isOpen ? 'rotate-180' : ''}`}>▼</span>
             </button>
 
             {isOpen && (
-                <div className="sketchy-border bg-white p-4 mt-2 space-y-4 animate-wobble">
-                    {saving && <div className="text-xs text-gray-500 text-right">Saving...</div>}
+                <div className="sketchy-border bg-white p-4 mt-2 space-y-4 shadow-[4px_4px_0px_#2C2C2C]">
+                    {saving && <div className="text-xs text-[#666666] text-right">Saving...</div>}
 
                     {/* Draw Time */}
                     <div>
@@ -161,18 +174,31 @@ export default function SettingsPanel({ room, isHost }: SettingsPanelProps) {
                     <div>
                         <label className="block text-sm font-bold mb-2">💡 Word Hints</label>
                         <button
-                            onClick={() => updateSetting('hints_enabled', !settings.hints_enabled)}
-                            className={`w-full p-3 border-2 rounded-lg flex items-center justify-between transition-all ${settings.hints_enabled
-                                ? 'border-green-500 bg-green-100'
-                                : 'border-gray-300 hover:border-black'
+                            onClick={() => hintsAllowed && updateSetting('hints_enabled', !settings.hints_enabled)}
+                            disabled={!hintsAllowed}
+                            className={`w-full p-3 border-2 rounded-lg flex items-center justify-between transition-all ${!hintsAllowed
+                                ? 'border-[#D9D0BE] bg-paper-warm opacity-75 cursor-not-allowed'
+                                : settings.hints_enabled
+                                    ? 'border-green-600 bg-green-100'
+                                    : 'border-[#D9D0BE] hover:border-[#2C2C2C]'
                                 }`}
                         >
                             <div>
-                                <div className="font-bold text-left">{settings.hints_enabled ? '✅ Enabled' : '❌ Disabled'}</div>
-                                <div className="text-xs text-gray-600 text-left">Reveal 1 letter every 20 seconds</div>
+                                <div className="font-bold text-left">
+                                    {!hintsAllowed
+                                        ? '⚡ Disabled in Speed Draw'
+                                        : settings.hints_enabled
+                                            ? '✅ Enabled'
+                                            : '❌ Disabled'}
+                                </div>
+                                <div className="text-xs text-[#666666] text-left">
+                                    {!hintsAllowed
+                                        ? 'Hints are turned off automatically in Speed Draw mode.'
+                                        : `Reveal 1 letter every ${GAME_TIMERS.HINT_INTERVAL_SECONDS} seconds`}
+                                </div>
                             </div>
-                            <div className={`w-12 h-6 rounded-full transition-all ${settings.hints_enabled ? 'bg-green-500' : 'bg-gray-300'}`}>
-                                <div className={`w-5 h-5 bg-white rounded-full shadow-md transform transition-transform ${settings.hints_enabled ? 'translate-x-6' : 'translate-x-0.5'} mt-0.5`} />
+                            <div className={`w-12 h-6 rounded-full transition-all shrink-0 ${hintsAllowed && settings.hints_enabled ? 'bg-green-500' : 'bg-[#D9D0BE]'}`}>
+                                <div className={`w-5 h-5 bg-white rounded-full shadow-md transform transition-transform ${hintsAllowed && settings.hints_enabled ? 'translate-x-6' : 'translate-x-0.5'} mt-0.5`} />
                             </div>
                         </button>
                     </div>

@@ -12,7 +12,6 @@ interface Message {
 interface FloatingGuessStreamProps {
     messages: Message[];
     className?: string;
-    currentUserDisplayName?: string;
 }
 
 /**
@@ -20,7 +19,7 @@ interface FloatingGuessStreamProps {
  * Displays a stream of recent guesses as subtle chat bubbles.
  * Designed for the space below the canvas on mobile.
  */
-export default function FloatingGuessStream({ messages, className = '', currentUserDisplayName }: FloatingGuessStreamProps) {
+export default function FloatingGuessStream({ messages, className = '' }: FloatingGuessStreamProps) {
     const containerRef = useRef<HTMLDivElement>(null);
 
     const displayMessages = useMemo(() => (
@@ -46,7 +45,6 @@ export default function FloatingGuessStream({ messages, className = '', currentU
             {/* Aesthetic Message Container */}
             <div className="mx-2 mb-2 p-2 rounded-2xl bg-white/60 backdrop-blur-md border border-white/40 shadow-sm flex flex-col gap-1.5 mask-image-fade-top">
                 {displayMessages.map((msg, index) => {
-                    const isMe = currentUserDisplayName && msg.name === currentUserDisplayName;
                     const isCorrect = msg.is_correct;
 
                     return (

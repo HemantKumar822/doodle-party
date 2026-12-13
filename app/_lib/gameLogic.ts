@@ -1,5 +1,6 @@
 import type React from "react";
 import type { StrokePoint } from "@/app/_types/game";
+import { CANVAS_CONFIG } from "@/app/_config/gameConfig";
 
 type CanvasPointerOrMouseEvent =
     | React.PointerEvent<HTMLCanvasElement>
@@ -134,7 +135,7 @@ export function floodFill(
     startX: number, // Normalized 0-1
     startY: number, // Normalized 0-1
     fillColor: string,
-    tolerance: number = 24
+    tolerance: number = CANVAS_CONFIG.FLOOD_FILL_TOLERANCE
 ) {
     const canvas = ctx.canvas;
     const width = canvas.width;

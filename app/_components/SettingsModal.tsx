@@ -1,16 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { useAudio } from '@/app/_contexts/AudioContext';
 
 interface SettingsModalProps {
     isOpen: boolean;
     onClose: () => void;
     onLeaveRoom?: () => void;
-    isHost?: boolean;
 }
 
-export default function SettingsModal({ isOpen, onClose, onLeaveRoom, isHost }: SettingsModalProps) {
+export default function SettingsModal({ isOpen, onClose, onLeaveRoom }: SettingsModalProps) {
     const { isSfxMuted, setSfxMuted, volume, setVolume, isMusicPlaying, toggleMusic } = useAudio();
 
     if (!isOpen) return null;
@@ -23,7 +22,8 @@ export default function SettingsModal({ isOpen, onClose, onLeaveRoom, isHost }: 
                     <h2 className="text-2xl font-bold font-display">⚙️ Settings</h2>
                     <button
                         onClick={onClose}
-                        className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-xl"
+                        className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-paper-warm text-xl"
+                        aria-label="Close settings"
                     >
                         ✕
                     </button>
@@ -72,7 +72,7 @@ export default function SettingsModal({ isOpen, onClose, onLeaveRoom, isHost }: 
                             max="100"
                             value={volume * 100}
                             onChange={(e) => setVolume(parseInt(e.target.value) / 100)}
-                            className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-yellow-400"
+                            className="w-full h-2 bg-paper-muted rounded-lg appearance-none cursor-pointer accent-yellow-400"
                         />
                     </div>
                 </div>

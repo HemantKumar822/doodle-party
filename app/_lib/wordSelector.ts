@@ -125,31 +125,3 @@ function shuffleArray<T>(array: T[]): T[] {
     }
     return shuffled;
 }
-
-/**
- * Calculate drawer bonus points based on difficulty
- */
-export function getDrawerBonus(difficulty: WordDifficulty): number {
-    return DIFFICULTY_CONFIG[difficulty].drawerBonus;
-}
-
-/**
- * Calculate guesser points with difficulty multiplier
- */
-export function getGuesserPoints(basePoints: number, difficulty: WordDifficulty): number {
-    return Math.round(basePoints * DIFFICULTY_CONFIG[difficulty].guesserMultiplier);
-}
-
-/**
- * Get difficulty emoji
- */
-export function getDifficultyEmoji(difficulty: WordDifficulty): string {
-    return DIFFICULTY_CONFIG[difficulty].emoji;
-}
-
-/**
- * Get difficulty color
- */
-export function getDifficultyColor(difficulty: WordDifficulty): string {
-    return DIFFICULTY_CONFIG[difficulty].color;
-}

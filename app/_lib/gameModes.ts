@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, type GameMode, type RoomSettings } from '@/app/_types
  * Relay: Pass drawing between 3 players, each gets 1/3 time, first drawer picks word
  */
 
-export interface GameModeConfig {
+interface GameModeConfig {
     name: string;
     emoji: string;
     description: string;
@@ -26,6 +26,8 @@ export interface GameModeConfig {
     showHints: boolean;
     /** Word selection time in seconds */
     wordSelectionTime: number;
+    /** Scoreboard countdown time in seconds */
+    scoreboardDuration: number;
     /** Whether turn auto-ends when all guess correctly */
     autoEndOnAllGuessed: boolean;
 }
@@ -41,6 +43,7 @@ export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
         relayPasses: 1,
         showHints: true,
         wordSelectionTime: 10,
+        scoreboardDuration: 10,
         autoEndOnAllGuessed: true,
     },
     speed: {
@@ -53,6 +56,7 @@ export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
         relayPasses: 1,
         showHints: false, // No hints in speed mode
         wordSelectionTime: 5, // Faster word selection
+        scoreboardDuration: 5,
         autoEndOnAllGuessed: true,
     },
     relay: {
@@ -65,6 +69,7 @@ export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
         relayPasses: 3, // Drawing passes between 3 players
         showHints: true,
         wordSelectionTime: 10,
+        scoreboardDuration: 10,
         autoEndOnAllGuessed: true,
     },
 };
@@ -89,18 +94,17 @@ export function getRelaySegmentTime(settings: RoomSettings): number {
 }
 
 /**
- * Calculate points with mode multiplier applied
- */
-export function applyModePointsMultiplier(basePoints: number, gameMode: GameMode): number {
-    const multiplier = GAME_MODE_CONFIG[gameMode].pointsMultiplier;
-    return Math.floor(basePoints * multiplier);
-}
-
-/**
  * Get word selection timeout for current mode
  */
 export function getWordSelectionTime(gameMode: GameMode): number {
     return GAME_MODE_CONFIG[gameMode].wordSelectionTime;
+}
+
+/**
+ * Get scoreboard countdown duration for current mode
+ */
+export function getScoreboardDuration(gameMode: GameMode): number {
+    return GAME_MODE_CONFIG[gameMode].scoreboardDuration;
 }
 
 /**
@@ -130,12 +134,10 @@ export function getRelayDrawerIndex(
         return 0;
     }
 
-    const totalTime = getEffectiveDrawTime(settings);
     const segmentTime = getRelaySegmentTime(settings);
     const relayPasses = GAME_MODE_CONFIG.relay.relayPasses;
 
     const startTime = new Date(wordSelectedAt).getTime();
-    const endTime = new Date(turnEndsAt).getTime();
     const now = Date.now();
 
     // Calculate how much time has passed
@@ -149,23 +151,24 @@ export function getRelayDrawerIndex(
 
 /**
  * Get the actual drawer for relay mode
- * Cycles through players based on relay segment
+ * Cycles through eligible (connected, non-spectator) players based on relay segment
  */
 export function getRelayDrawerId(
-    players: { id: string; turn_order: number | null }[],
+    players: { id: string; turn_order: number | null; is_connected?: boolean; is_spectator?: boolean }[],
     baseDrawerIndex: number,
     relaySegment: number
 ): string | null {
-    if (players.length === 0) return null;
+    const eligiblePlayers = players.filter(p => p.is_connected !== false && !p.is_spectator);
+    if (eligiblePlayers.length === 0) return null;
 
-    const sortedPlayers = [...players].sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0));
+    const sortedPlayers = [...eligiblePlayers].sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0));
+    const basePos = sortedPlayers.findIndex(p => p.turn_order === baseDrawerIndex);
+    const effectiveIndex =
+        basePos >= 0
+            ? (basePos + relaySegment) % sortedPlayers.length
+            : (baseDrawerIndex + relaySegment) % sortedPlayers.length;
 
-    // Start from base drawer and cycle through
-    const effectiveIndex = (baseDrawerIndex + relaySegment) % sortedPlayers.length;
-
-    // Find player at this effective index
-    const drawer = sortedPlayers.find(p => p.turn_order === effectiveIndex);
-    return drawer?.id ?? sortedPlayers[effectiveIndex % sortedPlayers.length]?.id ?? null;
+    return sortedPlayers[effectiveIndex]?.id ?? null;
 }
 
 /**
@@ -173,27 +176,4 @@ export function getRelayDrawerId(
  */
 export function getRelayProgressText(relaySegment: number, totalPasses: number): string {
     return `Drawer ${relaySegment + 1} of ${totalPasses}`;
-}
-
-/**
- * Check if we should transition to next relay drawer
- */
-export function shouldTransitionRelayDrawer(
-    settings: RoomSettings,
-    wordSelectedAt: string | null,
-    lastRelaySegment: number
-): { shouldTransition: boolean; newSegment: number } {
-    if (settings.game_mode !== 'relay' || !wordSelectedAt) {
-        return { shouldTransition: false, newSegment: 0 };
-    }
-
-    const segmentTime = getRelaySegmentTime(settings);
-    const startTime = new Date(wordSelectedAt).getTime();
-    const elapsed = Math.floor((Date.now() - startTime) / 1000);
-    const currentSegment = Math.floor(elapsed / segmentTime);
-
-    return {
-        shouldTransition: currentSegment > lastRelaySegment,
-        newSegment: currentSegment,
-    };
 }

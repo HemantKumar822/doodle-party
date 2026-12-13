@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { COLORS } from '@/app/design_system';
+import { CANVAS_CONFIG, GAME_TIMERS } from '@/app/_config/gameConfig';
 import { getCanvasPoint, drawStroke, floodFill } from '@/app/_lib/gameLogic';
 import { StrokePoint } from '@/app/_types/game';
 import { RealtimeChannel } from '@supabase/supabase-js';
@@ -16,16 +17,19 @@ interface CanvasProps {
     correctGuessCount?: number;
     totalGuessersCount?: number;
     timeLeft?: number;
+    isTimeLow?: boolean;
 }
 
-const BRUSH_SIZES = [2, 6, 12, 22] as const;
+const BRUSH_SIZES = CANVAS_CONFIG.BRUSH_SIZES;
+const MAX_HISTORY = CANVAS_CONFIG.MAX_HISTORY;
+const BROADCAST_INTERVAL = CANVAS_CONFIG.BROADCAST_INTERVAL_MS; // 60fps target
 
 function encodeSnapshot(canvas: HTMLCanvasElement): string {
-    const webp = canvas.toDataURL('image/webp', 0.75);
+    const webp = canvas.toDataURL('image/webp', CANVAS_CONFIG.SNAPSHOT_QUALITY);
     if (webp.startsWith('data:image/webp')) {
         return webp;
     }
-    return canvas.toDataURL('image/jpeg', 0.75);
+    return canvas.toDataURL('image/jpeg', CANVAS_CONFIG.SNAPSHOT_QUALITY);
 }
 
 function Canvas(props: CanvasProps) {
@@ -36,17 +40,21 @@ function Canvas(props: CanvasProps) {
         artistName,
         width = 800,
         height = 600,
-        timeLeft
+        timeLeft,
+        isTimeLow
     } = props;
 
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [tool, setTool] = useState<'pen' | 'eraser' | 'fill'>('pen');
     const [color, setColor] = useState<string>(COLORS.palette.black);
-    const [thickness, setThickness] = useState<number>(6);
+    const [thickness, setThickness] = useState<number>(CANVAS_CONFIG.DEFAULT_BRUSH_SIZE);
     const [isDrawing, setIsDrawing] = useState(false);
     const dprRef = useRef<number>(1);
     const strokeBuffer = useRef<StrokePoint[]>([]);
     const localStrokePoints = useRef<StrokePoint[]>([]);
+    const activePointerIdRef = useRef<number | null>(null);
+    const previousDrawerRef = useRef(isDrawer);
+    const previousWordSelectedAtRef = useRef(props.wordSelectedAt ?? null);
 
     // Hover brush ring state (desktop / fine pointer)
     const [hoverPos, setHoverPos] = useState<{ x: number; y: number; scale: number } | null>(null);
@@ -81,11 +89,9 @@ function Canvas(props: CanvasProps) {
     const historyIndexRef = useRef<number>(-1);
     const [canUndo, setCanUndo] = useState(false);
     const [canRedo, setCanRedo] = useState(false);
-    const MAX_HISTORY = 20;
 
     // Throttling ref
     const lastBroadcast = useRef<number>(0);
-    const BROADCAST_INTERVAL = 16; // 60fps target
 
     const isInitializedRef = useRef(false);
     const channelRef = useRef<RealtimeChannel | null>(null);
@@ -142,7 +148,7 @@ function Canvas(props: CanvasProps) {
         if (!ctx) return;
 
         if (!isInitializedRef.current) {
-            const currentDpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+            const currentDpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, CANVAS_CONFIG.MAX_DPR) : 1;
             dprRef.current = currentDpr;
             canvas.width = Math.round(width * currentDpr);
             canvas.height = Math.round(height * currentDpr);
@@ -166,6 +172,7 @@ function Canvas(props: CanvasProps) {
                 .channel(`room_draw:${roomId}`)
                 .on('broadcast', { event: 'stroke' }, ({ payload }) => {
                     if (!isDrawerRef.current) {
+                        if (payload.targetId && payload.targetId !== currentPlayerId) return;
                         const ctx = canvas.getContext('2d');
                         if (!ctx) return;
 
@@ -207,7 +214,7 @@ function Canvas(props: CanvasProps) {
                 channelRef.current = null;
             }
         };
-    }, [roomId, width, height, applyLogicalTransform, clearCanvasBuffer]);
+    }, [roomId, width, height, applyLogicalTransform, clearCanvasBuffer, currentPlayerId]);
 
     // Clear canvas and history when turn changes
     const lastWordSelectedAt = useRef<string | null>(null);
@@ -228,11 +235,62 @@ function Canvas(props: CanvasProps) {
         lastWordSelectedAt.current = props.wordSelectedAt || null;
     }, [props.wordSelectedAt, clearCanvasBuffer, saveToHistory]);
 
+    useEffect(() => {
+        const wasDrawer = previousDrawerRef.current;
+        const previousWordSelectedAt = previousWordSelectedAtRef.current;
+        const currentWordSelectedAt = props.wordSelectedAt ?? null;
+        previousDrawerRef.current = isDrawer;
+        previousWordSelectedAtRef.current = currentWordSelectedAt;
+
+        if (wasDrawer === isDrawer) return;
+        const isSameTurn = previousWordSelectedAt === currentWordSelectedAt;
+
+        const canvas = canvasRef.current;
+        const pointerId = activePointerIdRef.current;
+        if (canvas && pointerId !== null && canvas.hasPointerCapture(pointerId)) {
+            canvas.releasePointerCapture(pointerId);
+        }
+        activePointerIdRef.current = null;
+
+        if (isSameTurn && strokeBuffer.current.length > 0 && channelRef.current) {
+            channelRef.current.send({
+                type: 'broadcast',
+                event: 'stroke',
+                payload: {
+                    tool,
+                    color,
+                    thickness,
+                    points: strokeBuffer.current
+                }
+            });
+        }
+        strokeBuffer.current = [];
+        localStrokePoints.current = [];
+        const resetStateFrame = requestAnimationFrame(() => {
+            setIsDrawing(false);
+            setHoverPos(null);
+            if (isDrawer) {
+                setCanUndo(false);
+                setCanRedo(false);
+            }
+        });
+
+        if (isDrawer && isSameTurn && canvas) {
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+                historyRef.current = [ctx.getImageData(0, 0, canvas.width, canvas.height)];
+                historyIndexRef.current = 0;
+            }
+        }
+        return () => cancelAnimationFrame(resetStateFrame);
+    }, [isDrawer, props.wordSelectedAt, tool, color, thickness]);
+
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (!isDrawer || !canvasRef.current) return;
         e.preventDefault();
 
         const canvas = canvasRef.current;
+        activePointerIdRef.current = e.pointerId;
         canvas.setPointerCapture(e.pointerId);
         canvasRect.current = canvas.getBoundingClientRect();
 
@@ -341,6 +399,9 @@ function Canvas(props: CanvasProps) {
     const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (canvasRef.current?.hasPointerCapture(e.pointerId)) {
             canvasRef.current.releasePointerCapture(e.pointerId);
+        }
+        if (activePointerIdRef.current === e.pointerId) {
+            activePointerIdRef.current = null;
         }
 
         if (!isDrawer || !isDrawing) return;
@@ -606,13 +667,18 @@ function Canvas(props: CanvasProps) {
             <div className="relative flex-1 w-full h-full flex flex-col items-center justify-center overflow-hidden gap-2">
                 <div
                     className={`relative w-full max-h-full aspect-[4/3] sketchy-border bg-white overflow-hidden touch-none transition-all ${
-                        timeLeft !== undefined && timeLeft <= 10 && timeLeft > 0
+                        (isTimeLow ?? (
+                            timeLeft !== undefined &&
+                            timeLeft <= GAME_TIMERS.TIMER_WARN_THRESHOLD_SECONDS &&
+                            timeLeft > 0
+                        ))
                             ? 'border-red-500 animate-pulse'
                             : ''
                     }`}
                 >
                     <canvas
                         ref={canvasRef}
+                        id="doodle-canvas"
                         width={width}
                         height={height}
                         onPointerDown={handlePointerDown}
@@ -832,4 +898,23 @@ function Canvas(props: CanvasProps) {
     );
 }
 
-export default React.memo(Canvas);
+function areCanvasPropsEqual(previous: CanvasProps, next: CanvasProps): boolean {
+    const hasStableLowTimeSignal =
+        previous.isTimeLow !== undefined && next.isTimeLow !== undefined;
+
+    return (
+        previous.roomId === next.roomId &&
+        previous.isDrawer === next.isDrawer &&
+        previous.currentPlayerId === next.currentPlayerId &&
+        previous.artistName === next.artistName &&
+        previous.width === next.width &&
+        previous.height === next.height &&
+        previous.wordSelectedAt === next.wordSelectedAt &&
+        previous.correctGuessCount === next.correctGuessCount &&
+        previous.totalGuessersCount === next.totalGuessersCount &&
+        previous.isTimeLow === next.isTimeLow &&
+        (hasStableLowTimeSignal || previous.timeLeft === next.timeLeft)
+    );
+}
+
+export default React.memo(Canvas, areCanvasPropsEqual);

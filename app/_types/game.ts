@@ -10,14 +10,7 @@ export interface RoomSettings {
     hints_enabled: boolean;    // Enable progressive letter hints
 }
 
-export const DEFAULT_SETTINGS: RoomSettings = {
-    max_players: 8,
-    draw_time: 120,
-    rounds: 3,
-    word_count: 3,
-    game_mode: 'classic',
-    hints_enabled: false
-};
+export { DEFAULT_SETTINGS } from '@/app/_config/gameConfig';
 
 export interface Room {
     id: string;

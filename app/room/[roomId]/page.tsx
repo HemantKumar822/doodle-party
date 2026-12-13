@@ -8,6 +8,7 @@ import { useParams } from 'next/navigation';
 import GameView from './GameView';
 import ErrorBoundary from '@/app/_components/ErrorBoundary';
 import logger from '@/app/_lib/logger';
+import { GAME_TIMERS } from '@/app/_config/gameConfig';
 
 export default function RoomPage() {
     const params = useParams();
@@ -75,7 +76,7 @@ export default function RoomPage() {
         // Reset the flag after a short delay to allow realtime sync
         justJoinedTimerRef.current = setTimeout(() => {
             setJustJoined(false);
-        }, 3000);
+        }, GAME_TIMERS.JUST_JOINED_GRACE_MS);
     };
 
     if (error) {
@@ -144,7 +145,7 @@ export default function RoomPage() {
     // Show reconnecting state if player exists but is marked offline
     // Only show this if player joined more than 10 seconds ago (not a fresh join)
     const playerJoinedAt = currentPlayer ? new Date(currentPlayer.joined_at).getTime() : 0;
-    const isRecentJoin = nowTs === null || nowTs - playerJoinedAt < 10000; // 10 second grace period
+    const isRecentJoin = nowTs === null || nowTs - playerJoinedAt < GAME_TIMERS.RECENT_JOIN_GRACE_MS; // 10 second grace period
 
     if (currentPlayer && !currentPlayer.is_connected && !isRecentJoin && !justJoined) {
         return (

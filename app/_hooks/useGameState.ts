@@ -3,6 +3,50 @@ import { supabase } from '@/lib/supabase';
 import { Player, Room } from '@/app/_types/game';
 import logger from '@/app/_lib/logger';
 
+function sortPlayersByTurnOrder(players: Player[]): Player[] {
+    return [...players].sort((a, b) => {
+        const orderA = a.turn_order ?? Number.MAX_SAFE_INTEGER;
+        const orderB = b.turn_order ?? Number.MAX_SAFE_INTEGER;
+        if (orderA !== orderB) return orderA - orderB;
+        return new Date(a.joined_at).getTime() - new Date(b.joined_at).getTime();
+    });
+}
+
+function applyPlayerRealtimeEvent(
+    prev: Player[],
+    eventType: string,
+    newRow: Partial<Player> | null | undefined,
+    oldRow: Partial<Player> | null | undefined
+): Player[] {
+    if (eventType === 'INSERT') {
+        const inserted = newRow as Player | undefined;
+        if (!inserted?.id) return prev;
+        const exists = prev.some(p => p.id === inserted.id);
+        const next = exists
+            ? prev.map(p => (p.id === inserted.id ? { ...p, ...inserted } : p))
+            : [...prev, inserted];
+        return sortPlayersByTurnOrder(next);
+    }
+
+    if (eventType === 'UPDATE') {
+        const updated = newRow as Player | undefined;
+        if (!updated?.id) return prev;
+        const exists = prev.some(p => p.id === updated.id);
+        const next = exists
+            ? prev.map(p => (p.id === updated.id ? { ...p, ...updated } : p))
+            : [...prev, updated];
+        return sortPlayersByTurnOrder(next);
+    }
+
+    if (eventType === 'DELETE') {
+        const deletedId = oldRow?.id;
+        if (!deletedId || !prev.some(p => p.id === deletedId)) return prev;
+        return prev.filter(p => p.id !== deletedId);
+    }
+
+    return prev;
+}
+
 export function useGameState(roomId: string, currentPlayerId: string | null = null, initialRoom?: Room, initialPlayers?: Player[]) {
     const [room, setRoom] = useState<Room | null>(initialRoom || null);
     const [rawPlayers, setRawPlayers] = useState<Player[]>(initialPlayers || []);
@@ -101,27 +145,20 @@ export function useGameState(roomId: string, currentPlayerId: string | null = nu
             )
             .subscribe(handleRealtimeStatus(`room_state:${roomId}`));
 
-        // Subscribe to Player changes
+        // Subscribe to Player changes and patch state incrementally from payloads
         const playerChannel = supabase
             .channel(`room_players:${roomId}`)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `room_id=eq.${roomId}` },
-                async () => {
-                    const { data: playersData, error: playersError } = await supabase
-                        .from('players')
-                        .select('*')
-                        .eq('room_id', roomId)
-                        .order('turn_order', { ascending: true });
-
+                (payload) => {
                     if (!isActive) return;
-
-                    if (playersError) {
-                        logger.error('Failed to reload players on realtime event', { context: 'network', data: playersError });
-                        return;
-                    }
-
-                    if (playersData) {
-                        setRawPlayers(playersData);
-                    }
+                    setRawPlayers(prev =>
+                        applyPlayerRealtimeEvent(
+                            prev,
+                            payload.eventType,
+                            payload.new as Partial<Player> | undefined,
+                            payload.old as Partial<Player> | undefined
+                        )
+                    );
                 }
             )
             .subscribe(handleRealtimeStatus(`room_players:${roomId}`));
@@ -149,9 +186,6 @@ export function useGameState(roomId: string, currentPlayerId: string | null = nu
                 const ids = new Set(Object.keys(state));
                 setOnlineIds(ids);
                 logger.debug('Presence Sync', { context: 'network', data: { count: ids.size, ids: Array.from(ids) } });
-
-                // Trigger refresh to check if an offline player was actually deleted (left room)
-                refresh();
             })
             .subscribe(async (status, err) => {
                 if (!isActive) return;
@@ -177,7 +211,7 @@ export function useGameState(roomId: string, currentPlayerId: string | null = nu
             presenceChannel.untrack();
             supabase.removeChannel(presenceChannel);
         };
-    }, [roomId, currentPlayerId, refresh]);
+    }, [roomId, currentPlayerId]);
 
     // Merge DB data with Presence (preserve DB connectivity until initial presence sync completes)
     const players = useMemo(() => {

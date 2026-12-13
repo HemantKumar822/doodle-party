@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 
 /**
  * Player Statistics Hook
- * Tracks game history in localStorage for personal stats
+ * Tracks game history in localStorage for personal stats with an in-memory cache
  */
 
 interface PlayerStats {
@@ -25,24 +25,46 @@ const defaultStats: PlayerStats = {
     lastPlayed: '',
 };
 
+let cachedStats: PlayerStats | null = null;
+let storageListenerAttached = false;
+
+function ensureStorageInvalidationListener() {
+    if (typeof window === 'undefined' || storageListenerAttached) return;
+    storageListenerAttached = true;
+    window.addEventListener('storage', (event) => {
+        if (event.key === null || event.key === STATS_KEY) {
+            cachedStats = null;
+        }
+    });
+}
+
 export function usePlayerStats() {
-    // Get current stats from localStorage
+    // Get current stats from in-memory cache or localStorage
     const getStats = useCallback((): PlayerStats => {
         if (typeof window === 'undefined') return defaultStats;
+        ensureStorageInvalidationListener();
+
+        if (cachedStats !== null) {
+            return cachedStats;
+        }
 
         try {
             const stored = localStorage.getItem(STATS_KEY);
             if (stored) {
-                return { ...defaultStats, ...JSON.parse(stored) };
+                const parsed: PlayerStats = { ...defaultStats, ...JSON.parse(stored) };
+                cachedStats = parsed;
+                return parsed;
             }
         } catch (e) {
             console.warn('Failed to load player stats', e);
         }
-        return defaultStats;
+        cachedStats = defaultStats;
+        return cachedStats;
     }, []);
 
-    // Save stats to localStorage
+    // Save stats to cache and localStorage
     const saveStats = useCallback((stats: PlayerStats) => {
+        cachedStats = stats;
         if (typeof window === 'undefined') return;
 
         try {

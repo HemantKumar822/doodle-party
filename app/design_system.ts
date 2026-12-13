@@ -15,7 +15,9 @@ export const COLORS = {
     sketchMedium: '#666666',
 
     // Backgrounds
-    paper: '#FFFEF9', // Slightly off-white
+    paper: '#FFFEF9', // Slightly off-white warm paper
+    paperWarm: '#FAF6EB', // Warm secondary surface (replaces cold gray-50/100)
+    paperMuted: '#F2ECE0', // Warm muted surface (replaces cold gray-200)
 
     // UI Colors
     primary: '#FACC15', // Yellow-400
@@ -54,13 +56,15 @@ export const SPACING = {
     xl: '24px',
     '2xl': '32px',
     '3xl': '48px',
+    fluidCard: 'clamp(1rem, 3vw, 2.25rem)',
+    fluidGap: 'clamp(0.5rem, 1.5vw, 1rem)',
 } as const;
 
 export const TYPOGRAPHY = {
     fontFamily: {
         display: "'Permanent Marker', cursive",
-        body: "system-ui, sans-serif",
-        mono: "ui-monospace, monospace",
+        body: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
     },
     fontSize: {
         xs: '0.75rem',    // 12px
@@ -71,6 +75,9 @@ export const TYPOGRAPHY = {
         '2xl': '1.5rem',  // 24px
         '3xl': '2rem',    // 32px
         '4xl': '2.5rem',  // 40px
+        fluidHero: 'clamp(2.25rem, 6vw, 3.75rem)',
+        fluidHeading: 'clamp(1.375rem, 3vw, 2.25rem)',
+        fluidBody: 'clamp(0.875rem, 1.2vw, 1rem)',
     },
     fontWeight: {
         normal: '400',

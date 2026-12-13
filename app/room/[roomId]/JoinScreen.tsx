@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { validateDisplayName } from '@/app/_lib/gameUtils';
-import { DEFAULT_SETTINGS } from '@/app/_types/game';
+import { DEFAULT_SETTINGS, GAME_LIMITS } from '@/app/_config/gameConfig';
 import AvatarSelector, { AvatarConfig, defaultAvatarConfig } from '@/app/_components/AvatarSelector';
 import Button from '@/app/_components/ui/Button';
 import logger from '@/app/_lib/logger';
@@ -52,7 +52,7 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
 
             if (roomFetchError || !room) {
                 logger.room.error('Room not found', { roomId });
-                setRoomError('Party not found!');
+                setRoomError('No party found for that code.');
                 setShowNameInput(true);
                 setLoading(false);
                 return;
@@ -185,7 +185,7 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
 
     if (loading) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen">
+            <div className="flex flex-col items-center justify-center min-h-dvh p-4 pt-safe pb-safe">
                 <div className="animate-bounce text-4xl mb-4">🚀</div>
                 <div className="text-2xl font-bold font-display">Joining Party...</div>
             </div>
@@ -193,14 +193,17 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
     }
 
     return (
-        <div className="flex flex-col items-center justify-center min-h-screen p-4 relative overflow-hidden">
-            <h1 className="text-4xl md:text-6xl font-bold mb-8 font-display text-center transform -rotate-2">
+        <div className="flex flex-col items-center justify-center min-h-dvh p-4 pt-safe pb-safe relative overflow-x-hidden">
+            <h1
+                className="font-bold mb-6 font-display text-center transform -rotate-2 leading-tight"
+                style={{ fontSize: 'var(--text-fluid-hero)' }}
+            >
                 Join the Party! 🎉
             </h1>
 
-            <div className="bg-white p-8 sketchy-border max-w-md w-full relative z-10">
+            <div className="bg-white p-6 sm:p-8 sketchy-border max-w-md w-full relative z-10 shadow-[8px_8px_0px_#2C2C2C]">
                 {roomError && (
-                    <div className="bg-red-100 border-2 border-red-500 text-red-700 p-3 rounded mb-4 text-center font-bold">
+                    <div className="bg-red-100 border-2 border-red-500 text-red-700 p-3 rounded-lg mb-4 text-center font-bold">
                         {roomError}
                     </div>
                 )}
@@ -208,20 +211,20 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                 {showNameInput ? (
                     <div className="flex flex-col gap-4">
                         <div>
-                            <label className="block text-xl font-bold mb-2">Your Name</label>
+                            <label className="block text-lg font-bold mb-2 text-[#2C2C2C]">Your Name</label>
                             <input
                                 type="text"
                                 value={name}
-                                onChange={(e) => setName(e.target.value.slice(0, 12))}
-                                className="w-full text-2xl p-3 border-2 border-black rounded shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] focus:outline-none focus:translate-y-1 focus:shadow-none transition-all"
+                                onChange={(e) => setName(e.target.value.slice(0, GAME_LIMITS.MAX_NAME_LENGTH))}
+                                className="w-full text-xl p-3 border-2 border-[#2C2C2C] rounded-xl bg-paper shadow-[3px_3px_0px_#2C2C2C] focus:outline-none focus:ring-4 focus:ring-yellow-200 transition-all"
                                 placeholder="Enter name..."
-                                maxLength={12}
+                                maxLength={GAME_LIMITS.MAX_NAME_LENGTH}
                             />
                             {nameError && <p className="text-red-500 text-sm mt-1">{nameError}</p>}
                         </div>
 
-                        <div className="mt-2 text-center">
-                            <label className="block text-xl font-bold mb-2">Your Look</label>
+                        <div className="mt-1 text-center">
+                            <label className="block text-lg font-bold mb-2 text-[#2C2C2C]">Your Look</label>
                             <AvatarSelector
                                 value={avatar}
                                 onChange={handleAvatarChange}
@@ -235,7 +238,7 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                             variant="success"
                             size="lg"
                             fullWidth
-                            className="mt-4"
+                            className="mt-2"
                         >
                             Let&apos;s Go! 🎨
                         </Button>
@@ -243,14 +246,14 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                 ) : (
                     <div className="text-center py-8">
                         <div className="animate-spin text-4xl mb-4">🌀</div>
-                        <p>Checking party...</p>
+                        <p className="text-[#666666] font-medium">Checking party...</p>
                     </div>
                 )}
             </div>
 
             <button
                 onClick={() => window.location.href = '/'}
-                className="mt-8 text-gray-500 hover:text-black underline relative z-10"
+                className="mt-6 text-[#666666] hover:text-[#2C2C2C] font-semibold underline relative z-10"
             >
                 ← Back to Home
             </button>

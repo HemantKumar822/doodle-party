@@ -11,6 +11,8 @@ export type SoundEffectType =
     | 'correct'
     | 'wrong'
     | 'turnEnd'
+    | 'batonPass'
+    | 'roundEnd'
     | 'yourTurn'
     | 'tick'
     | 'tickFast'
@@ -198,6 +200,20 @@ const SFX_PATTERNS: Record<SoundEffectType, SfxNote[]> = {
         { freq: 440.0, delay: 0, duration: 0.14, type: 'triangle', gain: 0.4 },
         { freq: 349.23, delay: 0.12, duration: 0.14, type: 'triangle', gain: 0.38 },
         { freq: 261.63, delay: 0.24, duration: 0.28, type: 'sine', gain: 0.4 },
+    ],
+    batonPass: [
+        { freq: 392.0, delay: 0, duration: 0.09, type: 'triangle', gain: 0.34 },
+        { freq: 523.25, delay: 0.07, duration: 0.1, type: 'triangle', gain: 0.38 },
+        { freq: 659.25, delay: 0.15, duration: 0.11, type: 'triangle', gain: 0.42 },
+        { freq: 783.99, delay: 0.24, duration: 0.2, type: 'sine', gain: 0.46 },
+    ],
+    roundEnd: [
+        { freq: 659.25, delay: 0, duration: 0.14, type: 'triangle', gain: 0.4 },
+        { freq: 830.61, delay: 0.1, duration: 0.16, type: 'triangle', gain: 0.44 },
+        { freq: 987.77, delay: 0.2, duration: 0.18, type: 'triangle', gain: 0.46 },
+        { freq: 783.99, delay: 0.32, duration: 0.36, type: 'sine', gain: 0.46 },
+        { freq: 987.77, delay: 0.32, duration: 0.36, type: 'sine', gain: 0.42 },
+        { freq: 1174.66, delay: 0.32, duration: 0.36, type: 'sine', gain: 0.38 },
     ],
     yourTurn: [
         { freq: 523.25, delay: 0, duration: 0.1, type: 'sine', gain: 0.45 },

@@ -6,8 +6,6 @@ import SettingsModal from './SettingsModal';
 interface GlobalControlsProps {
     /** Optional: Pass a leave room handler for in-game usage */
     onLeaveRoom?: () => void;
-    /** Optional: If true, shows host-specific options in settings */
-    isHost?: boolean;
     /** Optional: Custom class for positioning adjustments */
     className?: string;
 }
@@ -19,7 +17,7 @@ interface GlobalControlsProps {
  */
 const emptySubscribe = () => () => {};
 
-export default function GlobalControls({ onLeaveRoom, isHost, className = '' }: GlobalControlsProps) {
+export default function GlobalControls({ onLeaveRoom, className = '' }: GlobalControlsProps) {
     const [showSettings, setShowSettings] = useState(false);
     const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
@@ -52,7 +50,6 @@ export default function GlobalControls({ onLeaveRoom, isHost, className = '' }: 
                 isOpen={showSettings}
                 onClose={() => setShowSettings(false)}
                 onLeaveRoom={onLeaveRoom}
-                isHost={isHost}
             />
         </>
     );
