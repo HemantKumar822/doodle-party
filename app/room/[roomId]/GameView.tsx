@@ -1,13 +1,12 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { Room, Player, Guess, DEFAULT_SETTINGS, DiceBearAvatarConfig } from '@/app/_types/game';
-import { COLORS } from '@/app/design_system';
-import { isFuzzyMatch, calculateGuessPoints, wordToUnderscores } from '@/app/_lib/gameUtils';
+import { Room, Player, Guess, GameStatus, DEFAULT_SETTINGS } from '@/app/_types/game';
 import { useSoundManager } from '@/app/_contexts/AudioContext';
-import { getWordChoices, WordChoice, getDrawerBonus, getGuesserPoints, DIFFICULTY_CONFIG } from '@/app/_lib/wordSelector';
+import { getWordChoices, WordChoice } from '@/app/_lib/wordSelector';
 import { WordDifficulty } from '@/app/_data/words';
 import Canvas from '@/app/_components/game/Canvas';
 import GameHeader from '@/app/_components/game/GameHeader';
@@ -21,15 +20,13 @@ import logger from '@/app/_lib/logger';
 import {
     GAME_MODE_CONFIG,
     getEffectiveDrawTime,
-    getRelaySegmentTime,
-    applyModePointsMultiplier,
     getWordSelectionTime,
     shouldShowHints,
     isRelayMode,
     getRelayDrawerIndex,
     getRelayDrawerId,
-    getRelayProgressText,
 } from '@/app/_lib/gameModes';
+import { usePlayerStats } from '@/app/_hooks/usePlayerStats';
 
 interface GameViewProps {
     room: Room;
@@ -37,30 +34,31 @@ interface GameViewProps {
     currentPlayerId: string;
 }
 
-
 // Message type extends Guess with display name
 interface ChatMessage extends Guess {
     name?: string;
 }
 
-import { usePlayerStats } from '@/app/_hooks/usePlayerStats';
+const IDLE_WARNING_TIME = 2 * 60 * 1000; // 2 minutes - show warning
+const IDLE_KICK_TIME = 3 * 60 * 1000; // 3 minutes - auto-kick
+const BACKUP_WORDS = ['APPLE', 'HOUSE', 'TREE', 'CAR', 'STAR', 'DOG', 'CAT', 'SUN', 'MOON', 'FISH'];
 
 export default function GameView({ room, players, currentPlayerId }: GameViewProps) {
     const router = useRouter();
     const { recordGame } = usePlayerStats();
     const [hasRecordedStats, setHasRecordedStats] = useState(false);
     const [timeLeft, setTimeLeft] = useState(0);
+    const [endedTurnAt, setEndedTurnAt] = useState<string | null>(null);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [guess, setGuess] = useState('');
+    const [closeMatchNotice, setCloseMatchNotice] = useState<string | null>(null);
     const [showWordModal, setShowWordModal] = useState(false);
-    const [showScoreboard, setShowScoreboard] = useState(false);
     const [hasGuessedCorrectly, setHasGuessedCorrectly] = useState(false);
     const [wordChoices, setWordChoices] = useState<WordChoice[]>([]);
-    const [selectedDifficulty, setSelectedDifficulty] = useState<WordDifficulty>('easy');
     const [wordSelectionTime, setWordSelectionTime] = useState(10);
-    const [wordSelectionDeadline, setWordSelectionDeadline] = useState<number | null>(null); // Fix #43: Drift-proof timer
+    const [wordSelectionDeadline, setWordSelectionDeadline] = useState<number | null>(null);
     const [correctGuessers, setCorrectGuessers] = useState<Set<string>>(new Set());
-    const [usedWords, setUsedWords] = useState<Set<string>>(new Set()); // Track used words to prevent repeats
+    const [localUsedWords, setLocalUsedWords] = useState<Set<string>>(new Set());
 
     // Word Hints - revealed letter positions
     const [revealedLetters, setRevealedLetters] = useState<Set<number>>(new Set());
@@ -69,10 +67,73 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
     const [relaySegment, setRelaySegment] = useState(0);
 
     // Idle timeout detection (3 minutes)
-    const IDLE_WARNING_TIME = 2 * 60 * 1000; // 2 minutes - show warning
-    const IDLE_KICK_TIME = 3 * 60 * 1000; // 3 minutes - auto-kick
-    const lastActivityRef = useRef<number>(Date.now());
+    const lastActivityRef = useRef<number>(0);
     const [showIdleWarning, setShowIdleWarning] = useState(false);
+
+    // Sound effects
+    const { play: playSound } = useSoundManager();
+
+    // Refs for stable callbacks and draw snapshot sync
+    const canvasContainerRef = useRef<HTMLDivElement>(null);
+    const attachedDrawChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+    const turnEndPlayedForRef = useRef<string | null>(null);
+    const closeMatchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const currentPlayer = players.find(p => p.id === currentPlayerId);
+    const baseDrawer = players.find(p => p.turn_order === room.current_drawer_index);
+    const safestBaseDrawer = baseDrawer || (players.length > 0 && room.current_drawer_index === 0 ? players[0] : null);
+
+    // Relay mode: Rotate drawer based on current relay segment
+    const gameMode = room.settings?.game_mode || 'classic';
+    const currentRelaySegment = isRelayMode(gameMode)
+        ? getRelayDrawerIndex(room.settings, room.word_selected_at, room.turn_ends_at)
+        : 0;
+
+    // Get the actual drawer (considering relay rotation)
+    const relayDrawerId = isRelayMode(gameMode) && safestBaseDrawer
+        ? getRelayDrawerId(players, room.current_drawer_index, currentRelaySegment)
+        : safestBaseDrawer?.id;
+    const safestDrawer = players.find(p => p.id === relayDrawerId) || safestBaseDrawer;
+
+    const isDrawer = currentPlayer?.id === safestDrawer?.id;
+    const isHost = currentPlayer?.is_host;
+    const showScoreboard = Boolean(
+        room.status === 'playing' &&
+        room.turn_ends_at &&
+        endedTurnAt === room.turn_ends_at
+    );
+
+    const effectiveUsedWords = useMemo(() => {
+        const merged = new Set<string>();
+        for (const w of room.used_words ?? []) {
+            merged.add(w.toUpperCase());
+        }
+        for (const w of localUsedWords) {
+            merged.add(w.toUpperCase());
+        }
+        return merged;
+    }, [room.used_words, localUsedWords]);
+
+    const effectiveUsedWordsRef = useRef<Set<string>>(effectiveUsedWords);
+    const playersRef = useRef<Player[]>(players);
+    const isDrawerRef = useRef<boolean>(isDrawer);
+    const roomRef = useRef<Room>(room);
+
+    useEffect(() => {
+        effectiveUsedWordsRef.current = effectiveUsedWords;
+    }, [effectiveUsedWords]);
+
+    useEffect(() => {
+        playersRef.current = players;
+    }, [players]);
+
+    useEffect(() => {
+        isDrawerRef.current = isDrawer;
+    }, [isDrawer]);
+
+    useEffect(() => {
+        roomRef.current = room;
+    }, [room]);
 
     // Reset activity timer on user actions
     const resetActivity = useCallback(() => {
@@ -82,20 +143,18 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
 
     // Track user activity
     useEffect(() => {
+        lastActivityRef.current = Date.now();
         const handleActivity = () => resetActivity();
 
-        // Listen for user interactions
         window.addEventListener('mousemove', handleActivity);
         window.addEventListener('keydown', handleActivity);
         window.addEventListener('touchstart', handleActivity);
         window.addEventListener('click', handleActivity);
 
-        // Check idle status every 30 seconds
         const idleCheck = setInterval(() => {
             const idleTime = Date.now() - lastActivityRef.current;
 
             if (idleTime >= IDLE_KICK_TIME) {
-                // Auto-kick after 3 minutes
                 logger.warn('Player kicked for inactivity', { context: 'player' });
                 supabase.from('players').delete().eq('id', currentPlayerId).then(() => {
                     localStorage.removeItem(`player_id_${room.id}`);
@@ -115,53 +174,43 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
         };
     }, [currentPlayerId, room.id, resetActivity]);
 
-    // Sound effects
-    const { isMuted, toggleMute, play: playSound } = useSoundManager();
-
-    const currentPlayer = players.find(p => p.id === currentPlayerId);
-    const baseDrawer = players.find(p => p.turn_order === room.current_drawer_index);
-    // FIX: Do not fallback to players[0] purely based on index if not found.
-    const safestBaseDrawer = baseDrawer || (players.length > 0 && room.current_drawer_index === 0 ? players[0] : null);
-
-    // Relay mode: Rotate drawer based on current relay segment
-    const gameMode = room.settings?.game_mode || 'classic';
-    const currentRelaySegment = isRelayMode(gameMode)
-        ? getRelayDrawerIndex(room.settings, room.word_selected_at, room.turn_ends_at)
-        : 0;
-
-    // Get the actual drawer (considering relay rotation)
-    const relayDrawerId = isRelayMode(gameMode) && safestBaseDrawer
-        ? getRelayDrawerId(players, room.current_drawer_index, currentRelaySegment)
-        : safestBaseDrawer?.id;
-    const safestDrawer = players.find(p => p.id === relayDrawerId) || safestBaseDrawer;
-
-    const isDrawer = currentPlayer?.id === safestDrawer?.id;
-    const isHost = currentPlayer?.is_host;
-
     // Track relay segment changes
     useEffect(() => {
         if (isRelayMode(gameMode) && currentRelaySegment !== relaySegment) {
-            setRelaySegment(currentRelaySegment);
-            // Play sound when drawer changes in relay mode
-            playSound('yourTurn');
+            const t = setTimeout(() => {
+                setRelaySegment(currentRelaySegment);
+                playSound('yourTurn');
+            }, 0);
+            return () => clearTimeout(t);
         }
     }, [currentRelaySegment, relaySegment, gameMode, playSound]);
 
-    // Timer Logic with sound effects + hints
+    // Timer Logic with sound effects + hints + turn-end detection
     useEffect(() => {
         if (!room.turn_ends_at) {
-            setTimeLeft(0);
-            return;
+            const t = setTimeout(() => setTimeLeft(0), 0);
+            return () => clearTimeout(t);
         }
-        const end = new Date(room.turn_ends_at).getTime();
-        const drawTime = room.settings?.draw_time || 80;
-        const hintsEnabled = room.settings?.hints_enabled ?? false;
+
+        const turnEndsAt = room.turn_ends_at;
+        const end = new Date(turnEndsAt).getTime();
+        const drawTime = getEffectiveDrawTime(room.settings || DEFAULT_SETTINGS);
+        const hintsEnabled = (room.settings?.hints_enabled ?? false) && shouldShowHints(gameMode);
         const HINT_INTERVAL = 20; // Reveal 1 letter every 20 seconds
 
-        const interval = setInterval(() => {
+        const tick = () => {
             const now = Date.now();
             const left = Math.max(0, Math.ceil((end - now) / 1000));
             setTimeLeft(left);
+
+            if (now >= end || (room.current_word && left === 0)) {
+                setEndedTurnAt(turnEndsAt);
+                if (turnEndPlayedForRef.current !== turnEndsAt) {
+                    turnEndPlayedForRef.current = turnEndsAt;
+                    playSound('turnEnd');
+                }
+                return;
+            }
 
             // Sound effects for timer
             if (left > 0 && left <= 5) {
@@ -170,12 +219,11 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                 playSound('tick');
             }
 
-            // Conditional hints - reveal letters if enabled
+            // Conditional hints - reveal letters if enabled in settings AND allowed by game mode
             if (hintsEnabled && room.current_word && left > 0) {
-                const elapsed = drawTime - left;
+                const elapsed = Math.max(0, drawTime - left);
                 const hintsToReveal = Math.floor(elapsed / HINT_INTERVAL);
 
-                // Reveal letters progressively (max: word length - 1)
                 const word = room.current_word;
                 const maxHints = Math.max(0, word.replace(/ /g, '').length - 1);
                 const actualHints = Math.min(hintsToReveal, maxHints);
@@ -183,7 +231,6 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                 if (actualHints > 0) {
                     setRevealedLetters(prev => {
                         if (prev.size >= actualHints) return prev;
-                        // Reveal random unrevealed letter
                         const unrevealed = word.split('')
                             .map((c, i) => ({ c, i }))
                             .filter(({ c, i }) => c !== ' ' && !prev.has(i));
@@ -193,18 +240,22 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                     });
                 }
             }
-        }, 1000);
-        return () => clearInterval(interval);
-    }, [room.turn_ends_at, playSound, room.settings?.draw_time, room.settings?.hints_enabled, room.current_word]);
+        };
 
-    // DRAWER CHECK: If current drawer goes offline OR leaves deeply during active turn
+        const immediateId = setTimeout(tick, 0);
+        const interval = setInterval(tick, 1000);
+        return () => {
+            clearTimeout(immediateId);
+            clearInterval(interval);
+        };
+    }, [room.turn_ends_at, room.settings, room.current_word, gameMode, playSound]);
+
+    // DRAWER CHECK: If current drawer goes offline OR leaves during active turn
     useEffect(() => {
         if (!isHost || !room.turn_ends_at) return;
 
-        // Find the actual drawer based on turn order
         const currentDrawer = players.find(p => p.turn_order === room.current_drawer_index);
 
-        // Case 1: Drawer completely missing (Left Room / Deleted) -> END IMMEDIATELY
         if (!currentDrawer) {
             logger.warn('Drawer missing, ending turn immediately', { context: 'game' });
             supabase.from('rooms').update({
@@ -213,103 +264,33 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             return;
         }
 
-        // Case 2: Drawer exists but is offline (Tab Closed / Disconnected) -> GRACE PERIOD
         if (!currentDrawer.is_connected) {
             const timeoutId = setTimeout(async () => {
                 logger.warn(`Drawer ${currentDrawer.display_name} timed out (15s), ending turn`, { context: 'game' });
-
-                // Skip turn instead of deleting, so they can rejoin with score preserved
                 await supabase.from('rooms').update({
                     turn_ends_at: new Date().toISOString()
                 }).eq('id', room.id);
-            }, 15000); // 15 seconds grace period
+            }, 15000);
 
             return () => clearTimeout(timeoutId);
         }
     }, [isHost, room.turn_ends_at, room.id, players, room.current_drawer_index]);
 
-    // HOST MIGRATION: Auto-promote new host if current host leaves
-    useEffect(() => {
-        if (!players || players.length === 0) return;
-
-        // Check if there is an active host
-        const activeHost = players.find(p => p.is_host && p.is_connected);
-
-        if (!activeHost) {
-            // No active host found! We need to elect a new one.
-            const onlinePlayers = players.filter(p => p.is_connected).sort((a, b) => (a.turn_order || 0) - (b.turn_order || 0));
-
-            if (onlinePlayers.length > 0) {
-                const newHostCandidate = onlinePlayers[0];
-                if (newHostCandidate.id === currentPlayerId) {
-                    logger.info(`Host migration: Promoting self (${newHostCandidate.display_name}) to Host`, { context: 'game' });
-                    supabase.from('players').update({ is_host: true }).eq('id', currentPlayerId).then();
-                }
-            }
-        }
-    }, [players, currentPlayerId]);
-
-    // Track if drawer points were awarded this turn (to prevent duplicates)
-    const drawerPointsAwardedRef = useRef<string | null>(null);
-
-    // Turn End Detection (Client Side UI) with sound + Award drawer points
-    useEffect(() => {
-        if (room.turn_ends_at) {
-            const end = new Date(room.turn_ends_at).getTime();
-            const now = Date.now();
-            if (now > end || (room.current_word && timeLeft === 0 && end < now)) {
-                setShowScoreboard(true);
-                playSound('turnEnd');
-
-                // Award drawer points immediately when turn ends (only once per turn)
-                const turnKey = `${room.id}-${room.word_selected_at}`;
-                if (isHost && safestDrawer && room.word_selected_at && drawerPointsAwardedRef.current !== turnKey) {
-                    drawerPointsAwardedRef.current = turnKey;
-                    // Award drawer points async
-                    (async () => {
-                        const { count } = await supabase
-                            .from('guesses')
-                            .select('*', { count: 'exact', head: true })
-                            .eq('room_id', room.id)
-                            .eq('is_correct', true)
-                            .gt('guessed_at', room.word_selected_at);
-
-                        if (count && count > 0) {
-                            const drawerPoints = count * 50;
-                            await supabase.rpc('increment_player_score', {
-                                p_player_id: safestDrawer.id,
-                                p_points: drawerPoints
-                            });
-                        }
-                    })();
-                }
-            } else {
-                setShowScoreboard(false);
-            }
-        } else {
-            setShowScoreboard(false);
-        }
-    }, [timeLeft, room.turn_ends_at, room.current_word, playSound, isHost, safestDrawer, room.id, room.word_selected_at]);
-
-    // Extracted "All Guessed" Check - can be called from polling OR after a correct guess
+    // Extracted "All Guessed" Check - called from polling worker OR after a correct guess
     const checkAndEndTurnIfAllGuessed = useCallback(async () => {
-        // Only the HOST should trigger this game state change
-        if (!isHost) {
-            return;
-        }
-        // Only check during an active turn
-        if (!room.turn_ends_at || !room.current_word || !room.word_selected_at) {
+        if (!isHost) return;
+        const activeRoom = roomRef.current;
+        if (!activeRoom.turn_ends_at || !activeRoom.current_word || !activeRoom.word_selected_at) {
             return;
         }
 
-        const end = new Date(room.turn_ends_at).getTime();
+        const end = new Date(activeRoom.turn_ends_at).getTime();
         if (Date.now() >= end) {
             return;
         }
 
-        // 1. Identify guessers (everyone connected except drawer AND spectators)
-        const connectedPlayers = players.filter(p => p.is_connected && !p.is_spectator);
-        const currentDrawerObj = connectedPlayers.find(p => p.turn_order === room.current_drawer_index);
+        const connectedPlayers = playersRef.current.filter(p => p.is_connected && !p.is_spectator);
+        const currentDrawerObj = connectedPlayers.find(p => p.turn_order === activeRoom.current_drawer_index);
         const guesserIds = connectedPlayers
             .filter(p => p.id !== currentDrawerObj?.id)
             .map(p => p.id);
@@ -318,15 +299,13 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             return;
         }
 
-        // 2. Fetch correct guesses for THIS turn
         const { data: guesses } = await supabase
             .from('guesses')
             .select('player_id')
-            .eq('room_id', room.id)
+            .eq('room_id', activeRoom.id)
             .eq('is_correct', true)
-            .gt('guessed_at', room.word_selected_at);
+            .gte('guessed_at', activeRoom.word_selected_at);
 
-        // 3. Check if all guessers are in the set
         const successfulGuesserIds = new Set(guesses?.map(g => g.player_id) || []);
         const allGuessed = guesserIds.every(id => successfulGuesserIds.has(id));
 
@@ -334,20 +313,24 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             logger.info('Everyone guessed! Ending turn early.', { context: 'game' });
             await supabase.from('rooms').update({
                 turn_ends_at: new Date().toISOString()
-            }).eq('id', room.id);
+            }).eq('id', activeRoom.id);
         }
-    }, [isHost, room.turn_ends_at, room.current_word, room.word_selected_at, room.current_drawer_index, room.id, players]);
+    }, [isHost]);
 
-    // Host Game Loop (Polling)
+    const checkAndEndTurnIfAllGuessedRef = useRef(checkAndEndTurnIfAllGuessed);
+    useEffect(() => {
+        checkAndEndTurnIfAllGuessedRef.current = checkAndEndTurnIfAllGuessed;
+    }, [checkAndEndTurnIfAllGuessed]);
+
+    // Host Game Loop (Polling) - stabilized so worker is not recreated on player/presence updates
     useEffect(() => {
         if (!isHost || room.status !== 'playing') return;
 
-        // Use Web Worker for accurate timing in background tabs
         const worker = new Worker('/worker.js');
 
         worker.onmessage = (e) => {
             if (e.data === 'tick') {
-                checkAndEndTurnIfAllGuessed();
+                checkAndEndTurnIfAllGuessedRef.current();
             }
         };
 
@@ -357,45 +340,39 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             worker.postMessage('stop');
             worker.terminate();
         };
-    }, [isHost, room.status, room.turn_ends_at, room.current_drawer_index, room.current_round, players, room.id, room.current_word, room.word_selected_at]);
+    }, [isHost, room.status]);
 
-    const nextTurn = async () => {
-        // NOTE: Drawer points are now awarded at turn end (before scorecard shows)
-        // See drawerPointsAwardedRef effect above
+    const nextTurn = useCallback(async () => {
+        const activeRoom = roomRef.current;
+        const currentPlayers = playersRef.current;
 
         // 1. Filter for ACTIVE connected players (exclude spectators for current round logic)
-        const activePlayers = players.filter(p => !p.is_spectator && p.is_connected);
+        const activePlayers = currentPlayers.filter(p => !p.is_spectator && p.is_connected);
         const sortedActive = [...activePlayers].sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0));
 
-        // Safety check
-        if (sortedActive.length === 0 && players.filter(p => p.is_connected).length === 0) {
+        if (sortedActive.length === 0 && currentPlayers.filter(p => p.is_connected).length === 0) {
             logger.warn('No active players for next turn', { context: 'game' });
             return;
         }
 
         // 2. Find next active player in current round
-        let nextPlayer = sortedActive.find(p => (p.turn_order ?? 0) > room.current_drawer_index);
-        let nextRound = room.current_round;
-        let nextStatus = 'playing';
+        let nextPlayer = sortedActive.find(p => (p.turn_order ?? 0) > activeRoom.current_drawer_index);
+        let nextRound = activeRoom.current_round;
+        let nextStatus: GameStatus = 'playing';
         let promoteSpectators = false;
 
         // 3. New Round Logic (Wrap Around)
         if (!nextPlayer) {
             nextRound++;
-            promoteSpectators = true; // Flag to promote spectators for the NEXT round
+            promoteSpectators = true;
 
-            // Check if game should end
-            if (nextRound > room.max_rounds) {
+            if (nextRound > activeRoom.max_rounds) {
                 nextStatus = 'finished';
-                // No need to calc next player if finished
-                nextPlayer = sortedActive[0]; // fallback
+                nextPlayer = sortedActive[0];
             } else {
-                // Start of new round: potentially new players join!
-                // We need to look at ALL connected players now, assuming spectators are promoted
-                const allNextRoundPlayers = players.filter(p => p.is_connected); // All connected will be active
+                const allNextRoundPlayers = currentPlayers.filter(p => p.is_connected);
                 const sortedAll = [...allNextRoundPlayers].sort((a, b) => (a.turn_order ?? 0) - (b.turn_order ?? 0));
-
-                nextPlayer = sortedAll[0]; // Start from beginning of list
+                nextPlayer = sortedAll[0];
 
                 logger.info('Starting new round, promoting spectators', { context: 'game' });
             }
@@ -404,54 +381,80 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
         const nextDrawerIdx = nextPlayer ? (nextPlayer.turn_order ?? 0) : 0;
 
         // 4. Perform Updates
-
-        // Update Room State
         await supabase.from('rooms').update({
             current_drawer_index: nextDrawerIdx,
             current_round: nextRound,
-            status: nextStatus as any,
+            status: nextStatus,
             current_word: null,
             turn_ends_at: null,
             updated_at: new Date().toISOString()
-        }).eq('id', room.id);
+        }).eq('id', activeRoom.id);
 
-        // Promote Spectators if New Round
         if (promoteSpectators && nextStatus === 'playing') {
             await supabase.from('players').update({
                 is_spectator: false
-            }).eq('room_id', room.id).eq('is_spectator', true);
+            }).eq('room_id', activeRoom.id).eq('is_spectator', true);
         }
 
-        // Send Clear Event
-        await supabase.channel(`room_draw:${room.id}`).send({
+        await supabase.channel(`room_draw:${activeRoom.id}`).send({
             type: 'broadcast',
             event: 'stroke',
             payload: { tool: 'clear' }
         });
-    };
+    }, []);
 
-    // Word Selection 
+    const selectWord = useCallback(async (word: string, difficulty: WordDifficulty) => {
+        const activeRoom = roomRef.current;
+        const normalizedWord = word.toUpperCase();
+
+        playSound('pop');
+
+        setLocalUsedWords(prev => new Set(prev).add(normalizedWord));
+        const persistedUsedWords = Array.from(new Set([
+            ...(activeRoom.used_words ?? []).map(w => w.toUpperCase()),
+            normalizedWord,
+        ]));
+
+        const effectiveDrawTime = getEffectiveDrawTime(activeRoom.settings || DEFAULT_SETTINGS);
+        const turnEndsAt = new Date(Date.now() + effectiveDrawTime * 1000).toISOString();
+
+        await supabase.from('rooms').update({
+            current_word: word,
+            turn_ends_at: turnEndsAt,
+            word_selected_at: new Date().toISOString(),
+            used_words: persistedUsedWords,
+        }).eq('id', activeRoom.id);
+
+        setShowWordModal(false);
+
+        logger.info(`[${GAME_MODE_CONFIG[gameMode].emoji} ${GAME_MODE_CONFIG[gameMode].name}] Word: "${word}" (${difficulty}) - Draw time: ${effectiveDrawTime}s`, { context: 'game' });
+    }, [gameMode, playSound]);
+
+    // Word Selection Modal Lifecycle
     useEffect(() => {
         if (isDrawer && !room.current_word && room.status === 'playing') {
-            setShowWordModal(true);
-            // Use new smart word selector (one from each difficulty)
-            // FIX: Prevent regeneration if we already have choices (prevents glitch when usedWords updates on select)
-            if (wordChoices.length === 0) {
-                const choices = getWordChoices(usedWords, 3);
-                setWordChoices(choices);
-                // Use mode-specific word selection time (5s for speed, 10s for others)
-                const selectionTime = getWordSelectionTime(gameMode);
-                setWordSelectionTime(selectionTime);
-                setWordSelectionDeadline(Date.now() + selectionTime * 1000);
-            }
+            const wordCount = room.settings?.word_count || DEFAULT_SETTINGS.word_count;
+            const t = setTimeout(() => {
+                setShowWordModal(true);
+                if (wordChoices.length === 0) {
+                    const choices = getWordChoices(effectiveUsedWordsRef.current, wordCount);
+                    setWordChoices(choices);
+                    const selectionTime = getWordSelectionTime(gameMode);
+                    setWordSelectionTime(selectionTime);
+                    setWordSelectionDeadline(Date.now() + selectionTime * 1000);
+                }
+            }, 0);
+            return () => clearTimeout(t);
         } else {
-            setShowWordModal(false);
-            // Clear choices when selection is done so next turn gets new ones
-            if (wordChoices.length > 0) {
-                setWordChoices([]);
-            }
+            const t = setTimeout(() => {
+                setShowWordModal(false);
+                if (wordChoices.length > 0) {
+                    setWordChoices([]);
+                }
+            }, 0);
+            return () => clearTimeout(t);
         }
-    }, [isDrawer, room.current_word, room.status, usedWords, wordChoices.length]);
+    }, [isDrawer, room.current_word, room.status, room.settings?.word_count, gameMode, wordChoices.length]);
 
     // Play "your turn" sound when it's drawer's turn
     useEffect(() => {
@@ -469,17 +472,14 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                 const left = Math.ceil((wordSelectionDeadline - Date.now()) / 1000);
                 setWordSelectionTime(Math.max(0, left));
 
-                if (left <= 0) {
-                    // Auto-select first word (usually easiest)
-                    if (wordChoices.length > 0) {
-                        selectWord(wordChoices[0].word, wordChoices[0].difficulty);
-                    }
+                if (left <= 0 && wordChoices.length > 0) {
+                    selectWord(wordChoices[0].word, wordChoices[0].difficulty);
                 }
             }
         }, 1000);
 
         return () => clearInterval(timer);
-    }, [showWordModal, wordChoices]);
+    }, [showWordModal, wordChoices, wordSelectionDeadline, selectWord]);
 
     // HOST WATCHDOG: Handle Drawer Disconnect during Word Selection
     useEffect(() => {
@@ -487,20 +487,17 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             return;
         }
 
-        // If we are playing but no word is selected, we are in the "Choosing" phase.
-        // If the drawer leaves, the client-side timer in their browser dies.
-        // The Host must enforce a deadline.
-
-        // Wait 15 seconds (10s selection + 5s grace)
         const timeout = setTimeout(async () => {
-            // Double check state hasn't changed
-            const { data: currentRoom } = await supabase.from('rooms').select('current_word').eq('id', room.id).single();
+            const { data: currentRoom } = await supabase
+                .from('rooms')
+                .select('current_word, used_words')
+                .eq('id', room.id)
+                .single();
+
             if (currentRoom?.current_word) return;
 
-            // 1. Identify current drawer
-            const currentDrawer = players.find(p => p.turn_order === room.current_drawer_index);
+            const currentDrawer = playersRef.current.find(p => p.turn_order === room.current_drawer_index);
 
-            // 2. Handler: Drawer is OFFLINE -> Skip Turn (Do not delete, allow rejoin)
             if (currentDrawer && !currentDrawer.is_connected) {
                 logger.warn(`Drawer ${currentDrawer.display_name} is offline during selection. Host skipping turn.`, { context: 'game' });
                 await nextTurn();
@@ -509,23 +506,25 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
 
             logger.warn('Word selection timed out (Drawer online but timed out). Host forcing selection.', { context: 'game' });
 
-            // Host forces a random word
-            const backupWords = ["APPLE", "HOUSE", "TREE", "CAR", "STAR", "DOG", "CAT", "SUN", "MOON", "FISH"];
-            const randomWord = backupWords[Math.floor(Math.random() * backupWords.length)];
+            const existingUsed = new Set((currentRoom?.used_words ?? room.used_words ?? []).map((w: string) => w.toUpperCase()));
+            const unusedBackups = BACKUP_WORDS.filter(w => !existingUsed.has(w));
+            const pool = unusedBackups.length > 0 ? unusedBackups : BACKUP_WORDS;
+            const randomWord = pool[Math.floor(Math.random() * pool.length)];
+            const persistedUsedWords = Array.from(new Set([...existingUsed, randomWord]));
 
-            const effectiveDrawTime = getEffectiveDrawTime(room.settings);
+            const effectiveDrawTime = getEffectiveDrawTime(room.settings || DEFAULT_SETTINGS);
             const turnEndsAt = new Date(Date.now() + effectiveDrawTime * 1000).toISOString();
 
             await supabase.from('rooms').update({
                 current_word: randomWord,
                 turn_ends_at: turnEndsAt,
-                word_selected_at: new Date().toISOString()
+                word_selected_at: new Date().toISOString(),
+                used_words: persistedUsedWords,
             }).eq('id', room.id);
-
         }, 15000);
 
         return () => clearTimeout(timeout);
-    }, [isHost, room.current_word, room.status, room.id, room.settings]);
+    }, [isHost, room.current_word, room.status, room.id, room.settings, room.current_drawer_index, room.used_words, nextTurn]);
 
     // Check if already guessed this round logic (Persistence)
     useEffect(() => {
@@ -537,7 +536,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                     .eq('room_id', room.id)
                     .eq('player_id', currentPlayerId)
                     .eq('is_correct', true)
-                    .gt('created_at', room.word_selected_at)
+                    .gte('guessed_at', room.word_selected_at)
                     .maybeSingle();
 
                 if (data) {
@@ -547,95 +546,136 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             }
         };
         checkExistingGuess();
-    }, [room.current_word, room.word_selected_at, currentPlayerId, isDrawer]);
+    }, [room.id, room.current_word, room.word_selected_at, currentPlayerId, isDrawer, hasGuessedCorrectly]);
 
     // Clear state when a new turn starts
     const lastTurnWordSelectedAt = useRef<string | null>(null);
     useEffect(() => {
         if (room.word_selected_at && room.word_selected_at !== lastTurnWordSelectedAt.current) {
-            setMessages([]);
-            setHasGuessedCorrectly(false);
-            setCorrectGuessers(new Set());
-            setRevealedLetters(new Set()); // Reset hints for new turn
+            const t = setTimeout(() => {
+                setMessages([]);
+                setHasGuessedCorrectly(false);
+                setCorrectGuessers(new Set());
+                setRevealedLetters(new Set());
+                setCloseMatchNotice(null);
+            }, 0);
+            lastTurnWordSelectedAt.current = room.word_selected_at || null;
+            return () => clearTimeout(t);
         }
         lastTurnWordSelectedAt.current = room.word_selected_at || null;
     }, [room.word_selected_at]);
 
-    const selectWord = async (word: string, difficulty: WordDifficulty) => {
-        playSound('pop'); // Play pop sound on word select
-        setSelectedDifficulty(difficulty);
+    // Canvas Snapshot Request / Snapshot Sync for late joiners and reconnectors on room_draw:${roomId}
+    useEffect(() => {
+        if (!room.id) return;
 
-        // Track used words to prevent repeats
-        setUsedWords(prev => new Set(prev).add(word));
+        const drawChannel = supabase.channel(`room_draw:${room.id}`);
+        if (attachedDrawChannelRef.current !== drawChannel) {
+            attachedDrawChannelRef.current = drawChannel;
+            drawChannel.on('broadcast', { event: 'snapshot_request' }, () => {
+                if (!isDrawerRef.current) return;
+                const activeRoom = roomRef.current;
+                if (activeRoom.status !== 'playing' || !activeRoom.current_word) return;
 
-        // Use mode-specific draw time (50% for speed mode)
-        const effectiveDrawTime = getEffectiveDrawTime(room.settings);
-        const turnEndsAt = new Date(Date.now() + effectiveDrawTime * 1000).toISOString();
-        await supabase.from('rooms').update({
-            current_word: word,
-            turn_ends_at: turnEndsAt,
-            word_selected_at: new Date().toISOString()
-        }).eq('id', room.id);
-        setShowWordModal(false);
+                const canvasEl = canvasContainerRef.current?.querySelector('canvas');
+                if (!canvasEl) return;
 
-        logger.info(`[${GAME_MODE_CONFIG[gameMode].emoji} ${GAME_MODE_CONFIG[gameMode].name}] Word: "${word}" (${difficulty}) - Draw time: ${effectiveDrawTime}s`, { context: 'game' });
-    };
+                const dataUrl = canvasEl.toDataURL('image/png', 0.8);
+                drawChannel.send({
+                    type: 'broadcast',
+                    event: 'stroke',
+                    payload: { tool: 'snapshot', dataUrl }
+                });
+            });
+        }
+    }, [room.id]);
+
+    const prevConnectedRef = useRef<boolean>(currentPlayer?.is_connected ?? true);
+    const hasRequestedInitialSnapshotRef = useRef<boolean>(false);
+    useEffect(() => {
+        const isConnected = currentPlayer?.is_connected ?? true;
+        const justReconnected = !prevConnectedRef.current && isConnected;
+        prevConnectedRef.current = isConnected;
+
+        if (isDrawer || room.status !== 'playing' || !room.current_word) {
+            return;
+        }
+
+        if (!hasRequestedInitialSnapshotRef.current || justReconnected) {
+            hasRequestedInitialSnapshotRef.current = true;
+            const requestTimer = setTimeout(() => {
+                supabase.channel(`room_draw:${room.id}`).send({
+                    type: 'broadcast',
+                    event: 'snapshot_request',
+                    payload: { requesterId: currentPlayerId }
+                });
+            }, 500);
+
+            return () => clearTimeout(requestTimer);
+        }
+    }, [room.id, room.status, room.current_word, isDrawer, currentPlayer?.is_connected, currentPlayerId]);
+
+    useEffect(() => {
+        return () => {
+            if (closeMatchTimeoutRef.current) {
+                clearTimeout(closeMatchTimeoutRef.current);
+            }
+        };
+    }, []);
 
     const sendGuess = async (e: React.FormEvent) => {
         e.preventDefault();
-        // Spectators cannot guess
-        if (currentPlayer?.is_spectator) return;
-        if (!guess.trim() || hasGuessedCorrectly) return;
-
-        // Use fuzzy matching
-        const isCorrect = room.current_word ? isFuzzyMatch(guess, room.current_word) : false;
-
-        // Calculate points based on time elapsed
-        let pointsToAward = 0;
-        if (isCorrect && room.word_selected_at) {
-            const wordSelectedTime = new Date(room.word_selected_at).getTime();
-            const secondsElapsed = Math.floor((Date.now() - wordSelectedTime) / 1000);
-
-            // Get guess rank (count existing correct guesses for this turn)
-            const { count } = await supabase
-                .from('guesses')
-                .select('*', { count: 'exact', head: true })
-                .eq('room_id', room.id)
-                .eq('is_correct', true)
-                .gt('created_at', room.word_selected_at);
-
-            const guessRank = (count || 0) + 1;
-            const basePoints = calculateGuessPoints(secondsElapsed, guessRank);
-            // Apply mode-specific points multiplier (1.5x for Speed mode)
-            pointsToAward = applyModePointsMultiplier(basePoints, gameMode);
-        }
-
-        await supabase.from('guesses').insert({
-            room_id: room.id,
-            player_id: currentPlayerId,
-            guess_text: guess,
-            is_correct: isCorrect,
-            points_awarded: pointsToAward
-        });
-
-        if (isCorrect) {
-            setHasGuessedCorrectly(true);
-            setCorrectGuessers(prev => new Set(prev).add(currentPlayerId));
-            playSound('correct');
-            const { error } = await supabase.rpc('increment_player_score', {
-                p_player_id: currentPlayerId,
-                p_points: pointsToAward
-            });
-            if (error) logger.error('Score update error', { context: 'game', data: error });
-
-            // INSTANT TURN END CHECK: Trigger immediately after a correct guess
-            // Small delay to ensure the guess is persisted in Supabase before querying
-            setTimeout(() => checkAndEndTurnIfAllGuessed(), 100);
-        } else {
-            playSound('wrong'); // Play wrong sound
-        }
+        if (currentPlayer?.is_spectator || isDrawer) return;
+        const trimmedGuess = guess.trim();
+        if (!trimmedGuess || hasGuessedCorrectly) return;
 
         setGuess('');
+
+        const { data, error } = await supabase.rpc('submit_guess', {
+            p_room_id: room.id,
+            p_player_id: currentPlayerId,
+            p_guess_text: trimmedGuess,
+        });
+
+        if (error) {
+            logger.error('Submit guess error', { context: 'game', data: error });
+            return;
+        }
+
+        const result = data as { is_correct?: boolean; points_awarded?: number; close_match?: boolean } | null;
+
+        if (result?.is_correct) {
+            setHasGuessedCorrectly(true);
+            setCloseMatchNotice(null);
+            setCorrectGuessers(prev => new Set(prev).add(currentPlayerId));
+            playSound('correct');
+
+            setTimeout(() => checkAndEndTurnIfAllGuessedRef.current(), 100);
+        } else if (result?.close_match) {
+            playSound('pop');
+            setCloseMatchNotice(`"${trimmedGuess}" is close!`);
+            if (closeMatchTimeoutRef.current) {
+                clearTimeout(closeMatchTimeoutRef.current);
+            }
+            closeMatchTimeoutRef.current = setTimeout(() => {
+                setCloseMatchNotice(null);
+            }, 2500);
+
+            setMessages(prev => [
+                ...prev.slice(-19),
+                {
+                    id: `close-${Date.now()}`,
+                    player_id: currentPlayerId,
+                    name: '🔥 Close!',
+                    guess_text: `"${trimmedGuess}" is very close!`,
+                    is_correct: false,
+                    points_awarded: 0,
+                    guessed_at: new Date().toISOString(),
+                }
+            ]);
+        } else {
+            playSound('wrong');
+        }
     };
 
     // Chat subscription
@@ -643,15 +683,20 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
         const channel = supabase.channel(`room_chat:${room.id}`)
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'guesses', filter: `room_id=eq.${room.id}` },
                 (payload) => {
-                    const newType = payload.new as Guess;
-                    const player = players.find(p => p.id === newType.player_id);
-                    setMessages(prev => [...prev.slice(-19), { ...newType, name: player?.display_name }]);
+                    const newGuess = payload.new as Guess;
+                    const player = playersRef.current.find(p => p.id === newGuess.player_id);
+                    if (newGuess.is_correct) {
+                        setCorrectGuessers(prev => new Set(prev).add(newGuess.player_id));
+                    }
+                    setMessages(prev => {
+                        if (newGuess.id && prev.some(m => m.id === newGuess.id)) return prev;
+                        return [...prev.slice(-19), { ...newGuess, name: player?.display_name }];
+                    });
                 })
             .subscribe();
 
-        // Load recent messages? (For MVP skip)
         return () => { supabase.removeChannel(channel); };
-    }, [room.id, players]);
+    }, [room.id]);
 
     // Helper for scroll
     const chatRef = useRef<HTMLDivElement>(null);
@@ -667,42 +712,46 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
     useEffect(() => {
         if (room.status === 'finished' && !hasRecordedStats && currentPlayer) {
             const winner = [...players].sort((a, b) => b.score - a.score)[0];
-            const isWinner = winner && winner.id === currentPlayer.id;
+            const isWinner = Boolean(winner && winner.id === currentPlayer.id);
 
-            recordGame(currentPlayer.score, isWinner);
-            setHasRecordedStats(true);
-            logger.info('Game stats recorded', { context: 'player' });
+            const t = setTimeout(() => {
+                recordGame(currentPlayer.score, isWinner);
+                setHasRecordedStats(true);
+                logger.info('Game stats recorded', { context: 'player' });
+            }, 0);
+            return () => clearTimeout(t);
         } else if (room.status === 'playing' && hasRecordedStats) {
-            setHasRecordedStats(false);
+            const t = setTimeout(() => setHasRecordedStats(false), 0);
+            return () => clearTimeout(t);
         }
     }, [room.status, hasRecordedStats, currentPlayer, players, recordGame]);
 
     if (room.status === 'finished') {
-        // Game Over Screen
         const winner = [...players].sort((a, b) => b.score - a.score)[0];
 
         const resetGame = async () => {
             if (!isHost) return;
 
-            // Reset room state to 'waiting' (Lobby)
+            setLocalUsedWords(new Set());
+
             await supabase.from('rooms').update({
                 status: 'waiting',
                 current_round: 1,
                 current_drawer_index: 0,
                 current_word: null,
                 turn_ends_at: null,
-                word_selected_at: null
+                word_selected_at: null,
+                used_words: [],
             }).eq('id', room.id);
 
-            // Reset all player scores
             await supabase.from('players').update({
                 score: 0
             }).eq('room_id', room.id);
         };
+
         return (
             <div className="flex flex-col items-center justify-center min-h-screen p-4 bg-paper pattern-grid-lg">
                 <div className="w-full max-w-md bg-white border-4 border-black shadow-[8px_8px_0px_rgba(0,0,0,1)] p-6 md:p-10 text-center animate-in fade-in zoom-in duration-300 rounded-xl relative">
-                    {/* Confetti/Decoration */}
                     <div className="absolute -top-6 -left-6 text-4xl animate-bounce-slow" style={{ animationDelay: '0s' }}>🎈</div>
                     <div className="absolute -top-6 -right-6 text-4xl animate-bounce-slow" style={{ animationDelay: '0.5s' }}>🎈</div>
 
@@ -710,7 +759,6 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                         Game Over!
                     </h1>
 
-                    {/* Winner Display */}
                     <div className="flex flex-col items-center mb-8">
                         <div className="relative mb-4">
                             <div className="w-24 h-24 md:w-32 md:h-32 rounded-full border-4 border-black overflow-hidden bg-white shadow-md">
@@ -750,23 +798,22 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                             </div>
                         )}
 
-                        <a
+                        <Link
                             href="/"
                             className="block w-full bg-yellow-300 hover:bg-yellow-400 text-black border-2 border-black font-bold text-lg py-3 px-6 rounded-lg shadow-[4px_4px_0px_rgba(0,0,0,1)] active:translate-y-1 active:shadow-none transition-all uppercase tracking-wide"
                         >
                             New Game 🏠
-                        </a>
+                        </Link>
                     </div>
                 </div>
             </div>
-        )
+        );
     }
 
     // Next up calculator
-    const nextDrawer = players.find(p => p.turn_order === (room.current_drawer_index + 1) % players.length);
+    const nextDrawer = players.find(p => p.turn_order === (room.current_drawer_index + 1) % Math.max(1, players.length));
 
     return (
-        // Mobile: Fixed full screen. Desktop: Centered container.
         <div className="fixed inset-0 overflow-hidden flex flex-col bg-gray-50 md:static md:h-screen md:max-w-[1400px] md:mx-auto md:p-4">
 
             {/* Top Bar */}
@@ -791,15 +838,13 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                         router.push('/');
                     }}
                     isHost={isHost}
-                    className="!gap-0" // Tighter gap for header integration
+                    className="!gap-0"
                 />
             </GameHeader>
 
-
-
             <div className="flex flex-col md:flex-row gap-0 md:gap-4 flex-1 min-h-0 relative">
 
-                {/* Players List - Mobile: Horizontal Strip, Desktop: Vertical Sidebar */}
+                {/* Players List */}
                 <div className="w-full shrink-0 h-16 border-b-2 border-black flex flex-row gap-2 overflow-x-auto items-center px-2 bg-white md:sketchy-border md:border-0 md:w-52 md:flex-col md:h-auto md:overflow-y-auto md:p-2">
                     {players.map(p => {
                         const avatarConfig = (p.avatar?.style && p.avatar?.seed)
@@ -820,7 +865,6 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                                     <div className="w-full h-full rounded-full overflow-hidden border border-black bg-gray-100">
                                         <img src={generateAvatarSvg(avatarConfig, 40)} alt={p.display_name} className="w-full h-full" />
                                     </div>
-                                    {/* Connectivity Indicator */}
                                     {!p.is_connected && (
                                         <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-gray-500 rounded-full border border-white" title="Offline" />
                                     )}
@@ -856,10 +900,8 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                 </div>
 
                 {/* Main: Canvas */}
-                {/* Main: Canvas */}
-                {/* Main: Canvas */}
                 <div className="flex-1 relative bg-paper overflow-hidden flex flex-col items-center justify-start pt-2 px-0 md:justify-center md:pt-0 md:px-0 md:sketchy-border md:bg-gray-100">
-                    <div className="w-full flex justify-center pt-2 px-4 md:pt-0 md:px-0"> {/* Wrapper to force top alignment */}
+                    <div ref={canvasContainerRef} className="w-full flex justify-center pt-2 px-4 md:pt-0 md:px-0">
                         <Canvas
                             roomId={room.id}
                             isDrawer={isDrawer}
@@ -869,13 +911,19 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                             wordSelectedAt={room.word_selected_at}
                             artistName={safestDrawer?.display_name}
                             correctGuessCount={correctGuessers.size}
-                            totalGuessersCount={players.length - 1}
+                            totalGuessersCount={Math.max(0, players.length - 1)}
                             timeLeft={timeLeft}
                         />
                     </div>
 
-                    {/* Mobile: Floating Guess Stream (Fills empty space) */}
-                    {/* Mobile: Floating Guess Stream (Fills empty space) */}
+                    {/* Close-match toast banner */}
+                    {closeMatchNotice && (
+                        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-amber-300 text-black border-2 border-black px-4 py-1.5 rounded-full font-bold text-sm shadow-[3px_3px_0px_rgba(0,0,0,1)] animate-bounce pointer-events-none">
+                            🔥 Close! {closeMatchNotice}
+                        </div>
+                    )}
+
+                    {/* Mobile: Floating Guess Stream */}
                     <div className="flex-1 w-full relative min-h-0 md:hidden pointer-events-none z-10">
                         <FloatingGuessStream
                             messages={messages}
@@ -916,19 +964,19 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                             <div className="bg-white sketchy-border p-6 max-w-sm w-full text-center shadow-2xl mx-4">
                                 <div className="text-5xl mb-3 animate-bounce">⏰</div>
                                 <h2 className="text-2xl font-bold mb-2 font-display text-orange-600">Are you still there?</h2>
-                                <p className="text-gray-600 mb-4">You'll be removed for inactivity in 1 minute</p>
+                                <p className="text-gray-600 mb-4">You&apos;ll be removed for inactivity in 1 minute</p>
                                 <button
                                     onClick={resetActivity}
                                     className="doodle-button w-full text-lg py-3 bg-green-400 hover:bg-green-500 border-2 border-black font-bold shadow-[4px_4px_0px_rgba(0,0,0,1)] active:translate-y-1 active:shadow-none transition-all"
                                 >
-                                    I'm still here! 👋
+                                    I&apos;m still here! 👋
                                 </button>
                             </div>
                         </div>
                     )}
                 </div>
 
-                {/* Chat - Mobile: Peek Bottom Sheet, Desktop: Sidebar */}
+                {/* Chat */}
                 <ChatPanel
                     messages={messages}
                     isDrawer={isDrawer}
@@ -943,4 +991,3 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
         </div>
     );
 }
-

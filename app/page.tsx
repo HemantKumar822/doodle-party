@@ -7,6 +7,7 @@ import { COLORS } from './design_system';
 import { validateDisplayName } from './_lib/gameUtils';
 import { DEFAULT_SETTINGS } from './_types/game';
 import { useAudio } from './_contexts/AudioContext';
+import { useToast } from './_components/ui/Toast';
 import GlobalControls from './_components/GlobalControls';
 import AvatarSelector, { AvatarConfig, defaultAvatarConfig } from './_components/AvatarSelector';
 import ProfileStatsModal from './_components/ProfileStatsModal';
@@ -24,7 +25,8 @@ export default function Home() {
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
-  const { isMusicPlaying, toggleMusic } = useAudio();
+  useAudio();
+  const toast = useToast();
   // LAZY INITIALIZATION: Read from localStorage immediately to prevent flash/race conditions
   const [avatar, setAvatar] = useState<AvatarConfig>(() => {
     if (typeof window === 'undefined') return defaultAvatarConfig();
@@ -141,7 +143,7 @@ export default function Home() {
     } catch (e: unknown) {
       const err = e as { message?: string; code?: string; details?: string };
       logger.room.error('Create party failed', e);
-      alert(`Error creating party: ${err?.message || 'Unknown error'}. Please try again.`);
+      toast.error(`Error creating party: ${err?.message || 'Unknown error'}. Please try again.`);
       setLoading(false); // Only reset on error
     }
   };
@@ -256,21 +258,41 @@ export default function Home() {
                   setJoining(true);
                   setJoinError(null);
 
-                  const { data: room, error } = await supabase
-                    .from('rooms')
-                    .select('id')
-                    .eq('room_code', joinCode)
-                    .single();
+                  try {
+                    const { data: room, error } = await supabase
+                      .from('rooms')
+                      .select('id')
+                      .eq('room_code', joinCode)
+                      .single();
 
-                  if (error || !room) {
-                    setJoinError('Party not found!');
+                    if (error) {
+                      // PostgREST PGRST116 = 0 rows returned (not found)
+                      if (error.code === 'PGRST116') {
+                        setJoinError('Party not found!');
+                      } else {
+                        logger.room.error('Join room failed', error);
+                        setJoinError('Connection error. Please try again.');
+                        toast.error('Could not connect to server. Please try again.');
+                      }
+                      setJoining(false);
+                      return;
+                    }
+
+                    if (!room) {
+                      setJoinError('Party not found!');
+                      setJoining(false);
+                      return;
+                    }
+
+                    localStorage.setItem('pending_player_name', name.trim());
+                    localStorage.setItem('pending_player_avatar', JSON.stringify(avatar));
+                    router.push(`/room/${room.id}`);
+                  } catch (e) {
+                    logger.room.error('Join room network error', e);
+                    setJoinError('Network error. Please try again.');
+                    toast.error('Network error. Check your connection and try again.');
                     setJoining(false);
-                    return;
                   }
-
-                  localStorage.setItem('pending_player_name', name.trim());
-                  localStorage.setItem('pending_player_avatar', JSON.stringify(avatar));
-                  router.push(`/room/${room.id}`);
                 }}
                 disabled={joining || joinCode.length < 6 || !name.trim()}
                 className={`px-5 py-3 border-2 border-black rounded-xl font-bold text-base transition-all shadow-[3px_3px_0px_rgba(0,0,0,0.9)] hover:shadow-[1px_1px_0px_rgba(0,0,0,0.9)] hover:translate-x-[2px] hover:translate-y-[2px] ${joining || joinCode.length < 6 || !name.trim()

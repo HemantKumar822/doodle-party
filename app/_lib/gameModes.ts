@@ -1,6 +1,6 @@
 'use client';
 
-import { GameMode, RoomSettings, DEFAULT_SETTINGS } from '@/app/_types/game';
+import { DEFAULT_SETTINGS, type GameMode, type RoomSettings } from '@/app/_types/game';
 
 /**
  * Game Modes Configuration

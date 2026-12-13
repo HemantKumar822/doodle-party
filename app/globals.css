@@ -32,11 +32,22 @@ body {
 /* Utilities */
 
 .sketchy-border {
-  border: 3px solid var(--sketch-dark);
+  border-color: var(--sketch-dark);
   border-radius: 12px;
   position: relative;
-  /* Apply the rough paper filter defined in layout.tsx */
+}
+
+.sketchy-border::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid;
+  border-color: inherit;
+  border-radius: inherit;
+  /* Apply rough paper filter only to the border pseudo-element, never inner text/icons */
   filter: url(#rough-paper);
+  pointer-events: none;
+  z-index: 1;
 }
 
 .doodle-button {

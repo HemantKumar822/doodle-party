@@ -23,17 +23,26 @@ export const COLORS = {
     danger: '#EF4444', // Red-500
     warning: '#F97316', // Orange-500
 
-    // Game Palette (for canvas)
+    // Game Palette (18 curated colors: neutrals, vibrant, skin tones & pastels)
     palette: {
         black: '#000000',
+        darkGray: '#52525B',
+        lightGray: '#A1A1AA',
         white: '#FFFFFF',
-        red: '#FF0000',
-        blue: '#0000FF',
-        green: '#00AA00',
-        yellow: '#FFFF00',
-        orange: '#FF8800',
-        purple: '#AA00FF',
-        brown: '#8B4513'
+        red: '#EF4444',
+        orange: '#F97316',
+        yellow: '#FACC15',
+        green: '#22C55E',
+        teal: '#14B8A6',
+        blue: '#2563EB',
+        purple: '#9333EA',
+        pink: '#EC4899',
+        brown: '#78350F',
+        skinLight: '#FDE6D2',
+        skinMedium: '#D99B72',
+        pastelPink: '#FBCFE8',
+        pastelBlue: '#BAE6FD',
+        pastelMint: '#BBF7D0'
     }
 } as const;
 

@@ -18,55 +18,16 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
     const [roomError, setRoomError] = useState<string | null>(null);
     const [showNameInput, setShowNameInput] = useState(false);
     const [avatar, setAvatar] = useState<AvatarConfig>(defaultAvatarConfig());
+    const avatarRef = useRef<AvatarConfig>(avatar);
     const hasTriedAutoJoin = useRef(false);
+
     const handleAvatarChange = useCallback((config: AvatarConfig) => {
         setAvatar(config);
+        avatarRef.current = config;
         localStorage.setItem('doodleparty_avatar', JSON.stringify(config));
     }, []);
 
-    // Check for pending data from home page and auto-join
-    useEffect(() => {
-        if (hasTriedAutoJoin.current) return;
-        hasTriedAutoJoin.current = true;
-
-        const pendingName = localStorage.getItem('pending_player_name');
-        const pendingAvatar = localStorage.getItem('pending_player_avatar');
-
-        if (pendingName && pendingAvatar) {
-            localStorage.removeItem('pending_player_name');
-            localStorage.removeItem('pending_player_avatar');
-            // Auto-join with the pending data
-            const avatarConfig = JSON.parse(pendingAvatar) as AvatarConfig;
-            joinRoom(pendingName, avatarConfig);
-        } else if (pendingName) {
-            localStorage.removeItem('pending_player_name');
-            // Has name but no avatar, show selector
-            setName(pendingName);
-            setShowNameInput(true);
-        } else {
-            // No pending data = direct link visitor
-            // 1. Try to load Avatar
-            const savedAvatar = localStorage.getItem('doodleparty_avatar');
-            if (savedAvatar) {
-                try {
-                    const parsed = JSON.parse(savedAvatar);
-                    if (parsed.style && parsed.seed) {
-                        setAvatar(parsed);
-                    }
-                } catch { /* ignore */ }
-            }
-
-            // 2. Try to load Name (from previous sessions)
-            const savedName = localStorage.getItem('doodleparty_name');
-            if (savedName) {
-                setName(savedName);
-            }
-
-            setShowNameInput(true);
-        }
-    }, []);
-
-    const joinRoom = async (playerName: string, avatarConfig?: AvatarConfig) => {
+    const joinRoom = useCallback(async (playerName: string, avatarConfig?: AvatarConfig) => {
         const validation = validateDisplayName(playerName);
         if (!validation.isValid) {
             setNameError(validation.error || 'Invalid name');
@@ -77,7 +38,7 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
         setRoomError(null);
         setLoading(true);
 
-        const playerAvatar = avatarConfig || avatar;
+        const playerAvatar = avatarConfig || avatarRef.current;
 
         try {
             logger.info(`Joining room: ${roomId}`, { context: 'room', data: { playerName } });
@@ -97,25 +58,21 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                 return;
             }
 
-            // Allow joining during game (Spectator Mode)
-            /* 
-            if (room.status === 'playing') {
-                logger.warn('Cannot join - game in progress', { context: 'room' });
-                setRoomError('Game already in progress!');
-                setShowNameInput(true);
-                setLoading(false);
-                return;
-            }
-            */
-
-            // Get current players to check limit
-            const { count } = await supabase
+            // Get existing players to check player limit and compute MAX(turn_order) + 1
+            const { data: existingPlayers, error: playersFetchError } = await supabase
                 .from('players')
-                .select('*', { count: 'exact', head: true })
+                .select('turn_order')
                 .eq('room_id', roomId);
 
+            if (playersFetchError) {
+                logger.room.error('Failed to check existing players', playersFetchError);
+                throw playersFetchError;
+            }
+
+            const playerCount = existingPlayers?.length ?? 0;
+
             // Check if party has ended (all players left)
-            if (count === 0) {
+            if (playerCount === 0) {
                 logger.warn('Cannot join - party has ended (all players left)', { context: 'room' });
                 setRoomError('This party has ended! All players have left.');
                 setShowNameInput(true);
@@ -124,15 +81,19 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
             }
 
             const maxPlayers = room.settings?.max_players || DEFAULT_SETTINGS.max_players;
-            if ((count || 0) >= maxPlayers) {
-                logger.warn(`Room full: ${count}/${maxPlayers}`, { context: 'room' });
+            if (playerCount >= maxPlayers) {
+                logger.warn(`Room full: ${playerCount}/${maxPlayers}`, { context: 'room' });
                 setRoomError('Party is full!');
                 setShowNameInput(true);
                 setLoading(false);
                 return;
             }
 
-            const turnOrder = count || 0;
+            const maxTurnOrder = (existingPlayers ?? []).reduce(
+                (max, p) => (typeof p.turn_order === 'number' && p.turn_order > max ? p.turn_order : max),
+                -1
+            );
+            const turnOrder = maxTurnOrder + 1;
 
             // Determine if joining as spectator (game already in progress)
             const isSpectator = room.status === 'playing';
@@ -169,7 +130,58 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
         } finally {
             setLoading(false);
         }
-    };
+    }, [roomId, onJoin]);
+
+    // Check for pending data from home page and auto-join
+    useEffect(() => {
+        if (hasTriedAutoJoin.current) return;
+        hasTriedAutoJoin.current = true;
+
+        const pendingName = localStorage.getItem('pending_player_name');
+        const pendingAvatar = localStorage.getItem('pending_player_avatar');
+
+        if (pendingName && pendingAvatar) {
+            localStorage.removeItem('pending_player_name');
+            localStorage.removeItem('pending_player_avatar');
+            try {
+                const avatarConfig = JSON.parse(pendingAvatar) as AvatarConfig;
+                joinRoom(pendingName, avatarConfig);
+            } catch {
+                joinRoom(pendingName);
+            }
+        } else if (pendingName) {
+            localStorage.removeItem('pending_player_name');
+            // Has name but no avatar, show selector
+            const t = setTimeout(() => {
+                setName(pendingName);
+                setShowNameInput(true);
+            }, 0);
+            return () => clearTimeout(t);
+        } else {
+            // No pending data = direct link visitor
+            const savedAvatar = localStorage.getItem('doodleparty_avatar');
+            const savedName = localStorage.getItem('doodleparty_name');
+
+            const t = setTimeout(() => {
+                if (savedAvatar) {
+                    try {
+                        const parsed = JSON.parse(savedAvatar);
+                        if (parsed.style && parsed.seed) {
+                            setAvatar(parsed);
+                            avatarRef.current = parsed;
+                        }
+                    } catch { /* ignore */ }
+                }
+
+                if (savedName) {
+                    setName(savedName);
+                }
+
+                setShowNameInput(true);
+            }, 0);
+            return () => clearTimeout(t);
+        }
+    }, [joinRoom]);
 
     if (loading) {
         return (
@@ -225,7 +237,7 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
                             fullWidth
                             className="mt-4"
                         >
-                            Let's Go! 🎨
+                            Let&apos;s Go! 🎨
                         </Button>
                     </div>
                 ) : (
@@ -245,6 +257,3 @@ export default function JoinScreen({ roomId, onJoin }: JoinScreenProps) {
         </div>
     );
 }
-
-
-

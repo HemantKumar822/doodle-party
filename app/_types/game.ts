@@ -5,7 +5,7 @@ export interface RoomSettings {
     max_players: number;       // 2-16
     draw_time: number;         // seconds (30, 60, 80, 90, 120)
     rounds: number;            // 1-10
-    word_count: number;        // words to choose from (2, 3, 4)
+    word_count: number;        // words to choose from (2, 3, 4, 5)
     game_mode: GameMode;       // classic, speed, relay
     hints_enabled: boolean;    // Enable progressive letter hints
 }
@@ -31,6 +31,8 @@ export interface Room {
     word_selected_at: string | null;
     turn_ends_at: string | null;
     created_at: string;
+    updated_at?: string | null;
+    used_words?: string[] | null;
     settings: RoomSettings;
 }
 

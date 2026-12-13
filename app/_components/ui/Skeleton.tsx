@@ -71,10 +71,10 @@ export function ChatPanelSkeleton() {
     return (
         <div className="md:w-80 flex-shrink-0 sketchy-border border-2 shadow-md bg-white">
             <div className="p-2 space-y-2">
-                {Array.from({ length: 5 }, (_, i) => (
+                {['62%', '74%', '56%', '68%', '71%'].map((width, i) => (
                     <div key={i} className="flex gap-2 p-1">
                         <Skeleton variant="text" width="20%" height={14} />
-                        <Skeleton variant="text" width={`${50 + Math.random() * 30}%`} height={14} />
+                        <Skeleton variant="text" width={width} height={14} />
                     </div>
                 ))}
             </div>

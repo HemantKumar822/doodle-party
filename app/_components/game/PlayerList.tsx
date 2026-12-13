@@ -25,7 +25,7 @@ const PlayerItem = React.memo(function PlayerItem({
         (player.avatar?.style && player.avatar?.seed)
             ? { style: player.avatar.style, seed: player.avatar.seed }
             : defaultAvatarConfig(),
-        [player.avatar?.style, player.avatar?.seed]
+        [player.avatar]
     );
 
     const avatarSrc = useMemo(() =>

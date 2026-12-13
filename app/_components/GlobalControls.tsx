@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useAudio } from '@/app/_contexts/AudioContext';
+import React, { useState, useSyncExternalStore } from 'react';
 import SettingsModal from './SettingsModal';
 
 interface GlobalControlsProps {
@@ -18,15 +17,11 @@ interface GlobalControlsProps {
  * Contains: Music Toggle + Settings Gear
  * Use this component on ALL screens for consistency
  */
-export default function GlobalControls({ onLeaveRoom, isHost, className = '' }: GlobalControlsProps) {
-    const { isMusicPlaying, toggleMusic } = useAudio();
-    const [showSettings, setShowSettings] = useState(false);
-    const [mounted, setMounted] = useState(false);
+const emptySubscribe = () => () => {};
 
-    // Prevent hydration mismatch - only render after mount
-    useEffect(() => {
-        setMounted(true);
-    }, []);
+export default function GlobalControls({ onLeaveRoom, isHost, className = '' }: GlobalControlsProps) {
+    const [showSettings, setShowSettings] = useState(false);
+    const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
     // Render static placeholder during SSR to prevent layout shift
     if (!mounted) {

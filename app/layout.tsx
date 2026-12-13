@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Permanent_Marker } from "next/font/google";
 import "./globals.css";
 import { AudioProvider } from "./_contexts/AudioContext";
+import { ToastProvider } from "./_components/ui/Toast";
 
 const permanentMarker = Permanent_Marker({
   weight: "400",
@@ -38,7 +39,9 @@ export default function RootLayout({
         </svg>
 
         <AudioProvider>
-          {children}
+          <ToastProvider>
+            {children}
+          </ToastProvider>
         </AudioProvider>
       </body>
     </html>

@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
 import { useGameState } from '@/app/_hooks/useGameState';
 import JoinScreen from './JoinScreen';
 import LobbyView from './LobbyView';
@@ -14,7 +13,9 @@ export default function RoomPage() {
     const params = useParams();
     const roomId = params.roomId as string;
     const [playerId, setPlayerId] = useState<string | null>(null);
-    const justJoinedRef = useRef(false); // Track if we just joined to avoid false "not in room"
+    const [nowTs, setNowTs] = useState<number | null>(null);
+    const [justJoined, setJustJoined] = useState(false); // Track if we just joined to avoid false "not in room"
+    const justJoinedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Try to recover player ID on mount
     useEffect(() => {
@@ -22,25 +23,58 @@ export default function RoomPage() {
             const stored = localStorage.getItem(`player_id_${roomId}`);
             if (stored) {
                 logger.debug(`Recovered player ID from localStorage`, { context: 'player', data: { playerId: stored } });
-                setPlayerId(stored);
+                const t = setTimeout(() => setPlayerId(stored), 0);
+                return () => clearTimeout(t);
             }
         }
     }, [roomId]);
 
+    // Pure clock state for join grace-period checks without impure Date.now() in render
+    useEffect(() => {
+        const updateNow = () => setNowTs(Date.now());
+        const immediateId = setTimeout(updateNow, 0);
+        const intervalId = setInterval(updateNow, 1000);
+        return () => {
+            clearTimeout(immediateId);
+            clearInterval(intervalId);
+        };
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            if (justJoinedTimerRef.current) {
+                clearTimeout(justJoinedTimerRef.current);
+            }
+        };
+    }, []);
+
     const { room, players, error, refresh } = useGameState(roomId, playerId);
+
+    const currentPlayer = playerId ? players.find(p => p.id === playerId) : undefined;
+    const isKicked = Boolean(playerId && players.length > 0 && !currentPlayer && !justJoined);
+
+    useEffect(() => {
+        if (isKicked && typeof window !== 'undefined') {
+            logger.warn(`Player ${playerId} not found in players list, may be kicked`, { context: 'player' });
+            localStorage.removeItem(`player_id_${roomId}`);
+        }
+    }, [isKicked, playerId, roomId]);
 
     // Handle the onJoin callback - set a flag to avoid race condition
     const handleJoin = (newPlayerId: string) => {
         logger.success(`Player joined, setting ID: ${newPlayerId}`, { context: 'player' });
-        justJoinedRef.current = true;
+        setJustJoined(true);
         setPlayerId(newPlayerId);
 
         // Force immediate refresh to fetch the new player
         refresh();
 
+        if (justJoinedTimerRef.current) {
+            clearTimeout(justJoinedTimerRef.current);
+        }
         // Reset the flag after a short delay to allow realtime sync
-        setTimeout(() => {
-            justJoinedRef.current = false;
+        justJoinedTimerRef.current = setTimeout(() => {
+            setJustJoined(false);
         }, 3000);
     };
 
@@ -74,23 +108,13 @@ export default function RoomPage() {
         return <JoinScreen roomId={roomId} onJoin={handleJoin} />;
     }
 
-    // Check if player uses ID but was kicked (deleted from DB)
-    const currentPlayer = players.find(p => p.id === playerId);
-
     // Don't show "not in room" if we just joined - give realtime time to sync
-    if (players.length > 0 && !currentPlayer && !justJoinedRef.current) {
-        logger.warn(`Player ${playerId} not found in players list, may be kicked`, { context: 'player' });
-
-        // Auto-cleanup session
-        if (typeof window !== 'undefined') {
-            localStorage.removeItem(`player_id_${roomId}`);
-        }
-
+    if (isKicked) {
         return (
             <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 animate-fade-in p-4">
                 <div className="bg-white sketchy-border p-8 max-w-md w-full text-center shadow-2xl transform scale-100">
                     <div className="text-6xl mb-4">👢</div>
-                    <h2 className="text-3xl font-bold mb-2 font-display">You've been kicked!</h2>
+                    <h2 className="text-3xl font-bold mb-2 font-display">You&apos;ve been kicked!</h2>
                     <p className="text-gray-600 mb-8 text-xl">The host has removed you from the party.</p>
 
                     <button
@@ -108,7 +132,7 @@ export default function RoomPage() {
     }
 
     // Show loading if we just joined but player not in list yet
-    if (playerId && !currentPlayer && justJoinedRef.current) {
+    if (playerId && !currentPlayer && justJoined) {
         return (
             <div className="flex flex-col items-center justify-center min-h-screen">
                 <div className="animate-bounce text-4xl mb-4">🎉</div>
@@ -120,9 +144,9 @@ export default function RoomPage() {
     // Show reconnecting state if player exists but is marked offline
     // Only show this if player joined more than 10 seconds ago (not a fresh join)
     const playerJoinedAt = currentPlayer ? new Date(currentPlayer.joined_at).getTime() : 0;
-    const isRecentJoin = Date.now() - playerJoinedAt < 10000; // 10 second grace period
+    const isRecentJoin = nowTs === null || nowTs - playerJoinedAt < 10000; // 10 second grace period
 
-    if (currentPlayer && !currentPlayer.is_connected && !isRecentJoin && !justJoinedRef.current) {
+    if (currentPlayer && !currentPlayer.is_connected && !isRecentJoin && !justJoined) {
         return (
             <div className="flex flex-col items-center justify-center min-h-screen">
                 <div className="animate-spin text-4xl mb-4">🔄</div>

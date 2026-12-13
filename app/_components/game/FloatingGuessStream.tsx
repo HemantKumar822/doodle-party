@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 
 interface Message {
     id?: string;
@@ -21,17 +21,11 @@ interface FloatingGuessStreamProps {
  * Designed for the space below the canvas on mobile.
  */
 export default function FloatingGuessStream({ messages, className = '', currentUserDisplayName }: FloatingGuessStreamProps) {
-    const [displayMessages, setDisplayMessages] = useState<Message[]>([]);
     const containerRef = useRef<HTMLDivElement>(null);
 
-    // Keep only the last 4 messages for the stream
-    useEffect(() => {
-        if (messages.length > 0) {
-            setDisplayMessages(messages.slice(-50));
-        } else {
-            setDisplayMessages([]);
-        }
-    }, [messages]);
+    const displayMessages = useMemo(() => (
+        messages.length > 0 ? messages.slice(-50) : []
+    ), [messages]);
 
     // Auto-scroll to bottom to show newest items
     useEffect(() => {

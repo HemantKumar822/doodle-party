@@ -2,12 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { Player, Room } from '@/app/_types/game';
-import { COLORS } from '@/app/design_system';
 import { supabase } from '@/lib/supabase';
 import { useState } from 'react';
 import SettingsPanel from './SettingsPanel';
 import GlobalControls from '@/app/_components/GlobalControls';
 import Button from '@/app/_components/ui/Button';
+import { useToast } from '@/app/_components/ui/Toast';
 import logger from '@/app/_lib/logger';
 import { generateAvatarSvg } from '@/app/_components/AvatarSelector';
 
@@ -27,6 +27,7 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
     const currentPlayer = players.find(p => p.id === currentPlayerId);
     const isHost = currentPlayer?.is_host;
     const [starting, setStarting] = useState(false);
+    const toast = useToast();
 
 
 
@@ -37,15 +38,27 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
         if (!isHost) return;
         setStarting(true);
 
-        await supabase.from('rooms').update({
-            status: 'playing',
-            current_round: 1,
-            current_drawer_index: 0,
-            turn_ends_at: null,
-            current_word: null,
-            word_selected_at: null,
-            max_rounds: room.settings?.rounds || 3
-        }).eq('id', room.id);
+        try {
+            const { error } = await supabase.from('rooms').update({
+                status: 'playing',
+                current_round: 1,
+                current_drawer_index: 0,
+                turn_ends_at: null,
+                current_word: null,
+                word_selected_at: null,
+                max_rounds: room.settings?.rounds || 3
+            }).eq('id', room.id);
+
+            if (error) {
+                logger.room.error('Failed to start game', error);
+                toast.error(`Failed to start game: ${error.message}`);
+                setStarting(false);
+            }
+        } catch (e) {
+            logger.room.error('Start game error', e);
+            toast.error('Connection error starting game. Please try again.');
+            setStarting(false);
+        }
     };
 
     const kickPlayer = async (playerId: string) => {
@@ -72,7 +85,7 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                 });
 
                 logger.error(`Failed to kick player: ${error.message}`, { context: 'player', data: error });
-                alert(`Failed to kick player: ${error.message}`);
+                toast.error(`Failed to kick player: ${error.message}`);
             } else {
                 logger.success(`Player kicked: ${playerToKick?.display_name}`, { context: 'player' });
             }
@@ -88,9 +101,13 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
         }
     };
 
-    const copyLink = () => {
-        navigator.clipboard.writeText(window.location.href);
-        alert('Link copied!');
+    const copyLink = async () => {
+        try {
+            await navigator.clipboard.writeText(window.location.href);
+            toast.success('Invite link copied!');
+        } catch {
+            toast.error('Could not copy link. Copy the URL from your address bar.');
+        }
     };
 
     const router = useRouter(); // Ensure useRouter is imported

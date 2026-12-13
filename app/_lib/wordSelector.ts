@@ -5,7 +5,7 @@
  * Provides one word from each difficulty level per turn
  */
 
-import { WORDS_EASY, WORDS_MEDIUM, WORDS_HARD, WordDifficulty } from '@/app/_data/words';
+import { WORDS_EASY, WORDS_MEDIUM, WORDS_HARD, type WordDifficulty } from '@/app/_data/words';
 
 export interface WordChoice {
     word: string;
@@ -75,51 +75,39 @@ export function getWordChoices(
     usedWords: Set<string> = new Set(),
     wordCount: number = 3
 ): WordChoice[] {
+    const targetCount = Math.max(1, Math.floor(wordCount));
+    const normalizedUsed = new Set(Array.from(usedWords, w => w.toUpperCase()));
     const choices: WordChoice[] = [];
 
-    // Always include one of each difficulty if we have 3 choices
-    if (wordCount >= 3) {
+    const pickForDifficulty = (difficulty: WordDifficulty) => {
+        const pool =
+            difficulty === 'easy'
+                ? WORDS_EASY
+                : difficulty === 'medium'
+                    ? WORDS_MEDIUM
+                    : WORDS_HARD;
+        const word = getRandomWord(pool, normalizedUsed);
+        normalizedUsed.add(word.toUpperCase());
         choices.push({
-            word: getRandomWord(WORDS_EASY, usedWords),
-            difficulty: 'easy',
-            bonusPoints: DIFFICULTY_CONFIG.easy.drawerBonus
+            word,
+            difficulty,
+            bonusPoints: DIFFICULTY_CONFIG[difficulty].drawerBonus,
         });
+    };
 
-        choices.push({
-            word: getRandomWord(WORDS_MEDIUM, usedWords),
-            difficulty: 'medium',
-            bonusPoints: DIFFICULTY_CONFIG.medium.drawerBonus
-        });
-
-        choices.push({
-            word: getRandomWord(WORDS_HARD, usedWords),
-            difficulty: 'hard',
-            bonusPoints: DIFFICULTY_CONFIG.hard.drawerBonus
-        });
-    } else if (wordCount === 2) {
-        // 2 choices: easy and medium
-        choices.push({
-            word: getRandomWord(WORDS_EASY, usedWords),
-            difficulty: 'easy',
-            bonusPoints: DIFFICULTY_CONFIG.easy.drawerBonus
-        });
-        choices.push({
-            word: getRandomWord(WORDS_MEDIUM, usedWords),
-            difficulty: 'medium',
-            bonusPoints: DIFFICULTY_CONFIG.medium.drawerBonus
-        });
+    if (targetCount >= 3) {
+        // Always include one of each difficulty first, then fill extra slots (e.g. 4 or 5)
+        const cycleOrder: WordDifficulty[] = ['easy', 'medium', 'hard'];
+        for (let i = 0; i < targetCount; i++) {
+            pickForDifficulty(cycleOrder[i % cycleOrder.length]);
+        }
+    } else if (targetCount === 2) {
+        pickForDifficulty('easy');
+        pickForDifficulty('medium');
     } else {
-        // 1 choice: random difficulty
         const difficulties: WordDifficulty[] = ['easy', 'medium', 'hard'];
         const randomDifficulty = difficulties[Math.floor(Math.random() * 3)];
-        const pool = randomDifficulty === 'easy' ? WORDS_EASY :
-            randomDifficulty === 'medium' ? WORDS_MEDIUM : WORDS_HARD;
-
-        choices.push({
-            word: getRandomWord(pool, usedWords),
-            difficulty: randomDifficulty,
-            bonusPoints: DIFFICULTY_CONFIG[randomDifficulty].drawerBonus
-        });
+        pickForDifficulty(randomDifficulty);
     }
 
     // Shuffle the choices so difficulty position varies

@@ -1,7 +1,6 @@
 import { Player } from "@/app/_types/game";
-import { COLORS } from "@/app/design_system";
 import Button from "@/app/_components/ui/Button";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 
 interface ScoreboardOverlayProps {
     players: Player[];
@@ -11,6 +10,7 @@ interface ScoreboardOverlayProps {
     isHost: boolean;
     isGameOver: boolean;
     onContinue?: () => void;
+    onNextTurn?: () => void;
 }
 
 // Animated score counter component
@@ -18,15 +18,16 @@ function AnimatedScore({ value, duration = 1000 }: { value: number; duration?: n
     const [displayValue, setDisplayValue] = useState(0);
 
     useEffect(() => {
-        if (value === 0) {
-            setDisplayValue(0);
-            return;
-        }
-
+        let rafId: number | null = null;
         const startTime = Date.now();
         const startValue = 0;
 
         const animate = () => {
+            if (value === 0) {
+                setDisplayValue(0);
+                return;
+            }
+
             const now = Date.now();
             const elapsed = now - startTime;
             const progress = Math.min(elapsed / duration, 1);
@@ -38,14 +39,19 @@ function AnimatedScore({ value, duration = 1000 }: { value: number; duration?: n
             setDisplayValue(current);
 
             if (progress < 1) {
-                requestAnimationFrame(animate);
+                rafId = requestAnimationFrame(animate);
             }
         };
 
-        requestAnimationFrame(animate);
+        rafId = requestAnimationFrame(animate);
+        return () => {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+            }
+        };
     }, [value, duration]);
 
-    return <>{displayValue}</>;
+    return <>{value === 0 ? 0 : displayValue}</>;
 }
 
 export default function ScoreboardOverlay({
@@ -55,8 +61,50 @@ export default function ScoreboardOverlay({
     timeLeft,
     isHost,
     isGameOver,
-    onContinue
+    onContinue,
+    onNextTurn
 }: ScoreboardOverlayProps) {
+    const initialDuration = timeLeft > 0 ? timeLeft : 15;
+    const [countdown, setCountdown] = useState<number>(initialDuration);
+    const [hasAdvanced, setHasAdvanced] = useState(false);
+
+    const advanceCallback = onContinue ?? onNextTurn;
+    const advanceCallbackRef = useRef(advanceCallback);
+    const hasTriggeredRef = useRef(false);
+
+    useEffect(() => {
+        advanceCallbackRef.current = advanceCallback;
+    }, [advanceCallback]);
+
+    const triggerAdvance = useCallback(() => {
+        if (!isHost || isGameOver || hasTriggeredRef.current) return;
+        hasTriggeredRef.current = true;
+        setHasAdvanced(true);
+        advanceCallbackRef.current?.();
+    }, [isHost, isGameOver]);
+
+    // Real 15-second auto-advance countdown timer
+    useEffect(() => {
+        if (isGameOver) return;
+
+        const deadline = Date.now() + initialDuration * 1000;
+        const interval = setInterval(() => {
+            const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            setCountdown(remaining);
+
+            if (remaining <= 0) {
+                clearInterval(interval);
+                if (isHost && !hasTriggeredRef.current) {
+                    hasTriggeredRef.current = true;
+                    setHasAdvanced(true);
+                    advanceCallbackRef.current?.();
+                }
+            }
+        }, 250);
+
+        return () => clearInterval(interval);
+    }, [initialDuration, isHost, isGameOver]);
+
     // Sort by score
     const sorted = [...players].sort((a, b) => b.score - a.score);
 
@@ -94,15 +142,16 @@ export default function ScoreboardOverlay({
 
                         {isHost ? (
                             <Button
-                                onClick={onContinue}
+                                onClick={triggerAdvance}
+                                disabled={hasAdvanced}
                                 size="lg"
-                                animate
+                                animate={!hasAdvanced}
                             >
-                                Continue →
+                                {hasAdvanced ? 'Starting next turn...' : `Continue → (${countdown}s)`}
                             </Button>
                         ) : (
                             <div className="text-gray-500 animate-pulse">
-                                Waiting for host... ({timeLeft}s)
+                                Next turn in {countdown}s...
                             </div>
                         )}
                     </div>
@@ -111,4 +160,3 @@ export default function ScoreboardOverlay({
         </div>
     );
 }
-

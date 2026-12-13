@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Room, RoomSettings, DEFAULT_SETTINGS, GameMode } from '@/app/_types/game';
 
@@ -21,31 +21,37 @@ const GAME_MODE_OPTIONS: { value: GameMode; label: string; desc: string }[] = [
 
 export default function SettingsPanel({ room, isHost }: SettingsPanelProps) {
     const [isOpen, setIsOpen] = useState(false);
-    const [settings, setSettings] = useState<RoomSettings>(room.settings || DEFAULT_SETTINGS);
+    const [pendingSettings, setPendingSettings] = useState<{
+        from: RoomSettings | undefined;
+        values: RoomSettings;
+    } | null>(null);
     const [saving, setSaving] = useState(false);
 
-    // Sync local state with real-time room updates
-    useEffect(() => {
-        if (room.settings) {
-            setSettings(room.settings);
-        }
-    }, [room.settings]);
+    const baseSettings = room.settings || DEFAULT_SETTINGS;
+    const settings =
+        pendingSettings && pendingSettings.from === room.settings
+            ? pendingSettings.values
+            : baseSettings;
 
     const updateSetting = async <K extends keyof RoomSettings>(key: K, value: RoomSettings[K]) => {
         if (!isHost) return;
 
         const newSettings = { ...settings, [key]: value };
-        setSettings(newSettings);
+        setPendingSettings({ from: room.settings, values: newSettings });
 
         // Persist to local storage for next time
         localStorage.setItem('doodleparty_settings', JSON.stringify(newSettings));
 
         setSaving(true);
-        await supabase.from('rooms').update({
+        const { error } = await supabase.from('rooms').update({
             settings: newSettings,
             // Also update max_rounds to keep it in sync
             max_rounds: key === 'rounds' ? value as number : settings.rounds
         }).eq('id', room.id);
+
+        if (error) {
+            setPendingSettings(null);
+        }
         setSaving(false);
     };
 

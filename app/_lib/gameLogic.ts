@@ -1,7 +1,13 @@
-import { StrokePoint } from "@/app/_types/game";
+import type React from "react";
+import type { StrokePoint } from "@/app/_types/game";
+
+type CanvasPointerOrMouseEvent =
+    | React.PointerEvent<HTMLCanvasElement>
+    | React.MouseEvent<HTMLCanvasElement>
+    | React.TouchEvent<HTMLCanvasElement>;
 
 export function getCanvasPoint(
-    e: React.MouseEvent | React.TouchEvent,
+    e: CanvasPointerOrMouseEvent,
     canvas: HTMLCanvasElement,
     cachedRect?: DOMRect
 ): StrokePoint {
@@ -9,17 +15,21 @@ export function getCanvasPoint(
     let clientX = 0;
     let clientY = 0;
 
-    if ('touches' in e) {
+    if ('touches' in e && e.touches.length > 0) {
         clientX = e.touches[0].clientX;
         clientY = e.touches[0].clientY;
     } else {
-        clientX = (e as React.MouseEvent).clientX;
-        clientY = (e as React.MouseEvent).clientY;
+        const ptr = e as React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>;
+        clientX = ptr.clientX;
+        clientY = ptr.clientY;
     }
 
+    const x = rect.width > 0 ? (clientX - rect.left) / rect.width : 0;
+    const y = rect.height > 0 ? (clientY - rect.top) / rect.height : 0;
+
     return {
-        x: (clientX - rect.left) / rect.width, // Normalize 0-1
-        y: (clientY - rect.top) / rect.height
+        x: Math.max(0, Math.min(1, x)),
+        y: Math.max(0, Math.min(1, y))
     };
 }
 
@@ -31,7 +41,22 @@ export function drawStroke(
     width: number,
     height: number
 ) {
-    if (points.length < 2) return;
+    if (points.length === 0) return;
+
+    // Single-tap dot
+    if (points.length === 1) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(
+            points[0].x * width,
+            points[0].y * height,
+            Math.max(0.5, thickness / 2),
+            0,
+            Math.PI * 2
+        );
+        ctx.fill();
+        return;
+    }
 
     ctx.strokeStyle = color;
     ctx.lineWidth = thickness;
@@ -43,30 +68,82 @@ export function drawStroke(
     const startY = points[0].y * height;
     ctx.moveTo(startX, startY);
 
-    for (let i = 1; i < points.length; i++) {
-        const x = points[i].x * width;
-        const y = points[i].y * height;
-        ctx.lineTo(x, y);
+    if (points.length === 2) {
+        ctx.lineTo(points[1].x * width, points[1].y * height);
+        ctx.stroke();
+        return;
     }
+
+    // Quadratic Bezier smoothing through segment midpoints
+    for (let i = 1; i < points.length - 1; i++) {
+        const currX = points[i].x * width;
+        const currY = points[i].y * height;
+        const nextX = points[i + 1].x * width;
+        const nextY = points[i + 1].y * height;
+        const midX = (currX + nextX) / 2;
+        const midY = (currY + nextY) / 2;
+        ctx.quadraticCurveTo(currX, currY, midX, midY);
+    }
+
+    const last = points[points.length - 1];
+    ctx.lineTo(last.x * width, last.y * height);
     ctx.stroke();
 }
 
-// Optimization: Using stack-based flood fill
+// Module-level fallback context for non-hex CSS colors (never allocated per fill)
+let fallbackColorCtx: CanvasRenderingContext2D | null = null;
+
+function parseColorRgba(color: string): [number, number, number, number] {
+    const trimmed = color.trim();
+    if (trimmed.startsWith('#')) {
+        const hex = trimmed.slice(1);
+        if (hex.length === 3) {
+            const r = parseInt(hex[0] + hex[0], 16);
+            const g = parseInt(hex[1] + hex[1], 16);
+            const b = parseInt(hex[2] + hex[2], 16);
+            if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+                return [r, g, b, 255];
+            }
+        } else if (hex.length === 6) {
+            const r = parseInt(hex.slice(0, 2), 16);
+            const g = parseInt(hex.slice(2, 4), 16);
+            const b = parseInt(hex.slice(4, 6), 16);
+            if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+                return [r, g, b, 255];
+            }
+        }
+    }
+
+    if (!fallbackColorCtx && typeof document !== 'undefined') {
+        fallbackColorCtx = document.createElement('canvas').getContext('2d');
+    }
+    if (fallbackColorCtx) {
+        fallbackColorCtx.clearRect(0, 0, 1, 1);
+        fallbackColorCtx.fillStyle = color;
+        fallbackColorCtx.fillRect(0, 0, 1, 1);
+        const d = fallbackColorCtx.getImageData(0, 0, 1, 1).data;
+        return [d[0], d[1], d[2], d[3]];
+    }
+
+    return [0, 0, 0, 255];
+}
+
+// Stack-based scanline flood fill with anti-alias tolerance and visited mask
 export function floodFill(
     ctx: CanvasRenderingContext2D,
-    startX: number, // Normalized
-    startY: number, // Normalized
-    fillColor: string
+    startX: number, // Normalized 0-1
+    startY: number, // Normalized 0-1
+    fillColor: string,
+    tolerance: number = 24
 ) {
     const canvas = ctx.canvas;
     const width = canvas.width;
     const height = canvas.height;
 
-    // Get pixel coordinates
-    const px = Math.floor(startX * width);
-    const py = Math.floor(startY * height);
+    const px = Math.min(width - 1, Math.max(0, Math.floor(startX * width)));
+    const py = Math.min(height - 1, Math.max(0, Math.floor(startY * height)));
 
-    if (px < 0 || px >= width || py < 0 || py >= height) return;
+    if (width <= 0 || height <= 0) return;
 
     const imageData = ctx.getImageData(0, 0, width, height);
     const data = imageData.data;
@@ -75,69 +152,70 @@ export function floodFill(
     const targetR = data[targetPos];
     const targetG = data[targetPos + 1];
     const targetB = data[targetPos + 2];
-    const targetA = data[targetPos + 3]; // Usually 255 if opaque
+    const targetA = data[targetPos + 3];
 
-    // Parse fill color
-    const tempCtx = document.createElement('canvas').getContext('2d');
-    if (!tempCtx) return;
-    tempCtx.fillStyle = fillColor;
-    tempCtx.fillRect(0, 0, 1, 1);
-    const fillData = tempCtx.getImageData(0, 0, 1, 1).data;
-    const fillR = fillData[0];
-    const fillG = fillData[1];
-    const fillB = fillData[2];
-    const fillA = fillData[3]; // 255
+    const [fillR, fillG, fillB, fillA] = parseColorRgba(fillColor);
 
-    // Tolerance check
-    if (targetR === fillR && targetG === fillG && targetB === fillB && targetA === fillA) return;
+    // Already filled with same color
+    if (
+        Math.abs(targetR - fillR) <= 2 &&
+        Math.abs(targetG - fillG) <= 2 &&
+        Math.abs(targetB - fillB) <= 2 &&
+        Math.abs(targetA - fillA) <= 2
+    ) {
+        return;
+    }
 
-    const stack = [[px, py]];
+    const visited = new Uint8Array(width * height);
+    const stack: [number, number][] = [[px, py]];
 
-    const matchColor = (pos: number) => {
+    const matchColor = (pixelIndex: number) => {
+        if (visited[pixelIndex]) return false;
+        const pos = pixelIndex * 4;
         return (
-            data[pos] === targetR &&
-            data[pos + 1] === targetG &&
-            data[pos + 2] === targetB &&
-            data[pos + 3] === targetA
+            Math.abs(data[pos] - targetR) <= tolerance &&
+            Math.abs(data[pos + 1] - targetG) <= tolerance &&
+            Math.abs(data[pos + 2] - targetB) <= tolerance &&
+            Math.abs(data[pos + 3] - targetA) <= tolerance
         );
     };
 
-    const colorPixel = (pos: number) => {
+    const colorPixel = (pixelIndex: number) => {
+        visited[pixelIndex] = 1;
+        const pos = pixelIndex * 4;
         data[pos] = fillR;
         data[pos + 1] = fillG;
         data[pos + 2] = fillB;
-        data[pos + 3] = fillA; // Ensure alpha is set
+        data[pos + 3] = fillA;
     };
 
-    // Safety break
     let iterations = 0;
-    const MAX_ITERATIONS = width * height; // Max pixels
+    const MAX_ITERATIONS = width * height;
 
     while (stack.length) {
         const pop = stack.pop();
         if (!pop) break;
-        let [x, y] = pop;
+        const x = pop[0];
+        let y = pop[1];
 
-        let pixelPos = (y * width + x) * 4;
+        let pixelIndex = y * width + x;
 
-        // Check loop condition: while y inside canvas and color matches target
-        while (y >= 0 && matchColor(pixelPos)) {
+        while (y >= 0 && matchColor(pixelIndex)) {
             y--;
-            pixelPos -= width * 4;
+            pixelIndex -= width;
         }
 
-        // We went one step too far up
-        pixelPos += width * 4;
+        pixelIndex += width;
         y++;
 
         let reachLeft = false;
         let reachRight = false;
 
-        while (y < height && matchColor(pixelPos)) {
-            colorPixel(pixelPos);
+        while (y < height && matchColor(pixelIndex)) {
+            colorPixel(pixelIndex);
 
             if (x > 0) {
-                if (matchColor(pixelPos - 4)) {
+                if (matchColor(pixelIndex - 1)) {
                     if (!reachLeft) {
                         stack.push([x - 1, y]);
                         reachLeft = true;
@@ -148,7 +226,7 @@ export function floodFill(
             }
 
             if (x < width - 1) {
-                if (matchColor(pixelPos + 4)) {
+                if (matchColor(pixelIndex + 1)) {
                     if (!reachRight) {
                         stack.push([x + 1, y]);
                         reachRight = true;
@@ -159,11 +237,11 @@ export function floodFill(
             }
 
             y++;
-            pixelPos += width * 4;
+            pixelIndex += width;
         }
 
         iterations++;
-        if (iterations > MAX_ITERATIONS) break; // Infinite loop guard
+        if (iterations > MAX_ITERATIONS) break;
     }
 
     ctx.putImageData(imageData, 0, 0);

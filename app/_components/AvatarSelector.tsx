@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createAvatar } from '@dicebear/core';
 import * as adventurer from '@dicebear/adventurer';
 import * as lorelei from '@dicebear/lorelei';
@@ -55,13 +55,14 @@ export function defaultAvatarConfig(): AvatarConfig {
     };
 }
 
+const emptySubscribe = () => () => {};
+
 export default function AvatarSelector({ value, onChange, size = 80 }: AvatarSelectorProps) {
-    const [isMounted, setIsMounted] = useState(false);
+    const isMounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
     const hasRandomized = useRef(false);
 
     // On client mount
     useEffect(() => {
-        setIsMounted(true);
 
         // Randomization Logic:
         // Only randomize if:
