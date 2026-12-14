@@ -145,8 +145,8 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
     const activeMode = room.settings?.game_mode || DEFAULT_SETTINGS.game_mode;
 
     return (
-        <div className="flex min-h-dvh lg:h-dvh lg:overflow-hidden flex-col items-center bg-paper p-3 sm:p-4 pt-safe pb-safe">
-            <header className="z-20 mb-2.5 flex w-full max-w-6xl shrink-0 items-center justify-between gap-3">
+        <div className="flex min-h-dvh lg:h-dvh lg:overflow-hidden flex-col items-center bg-paper p-3 sm:p-4 xl:p-5 pt-safe pb-safe">
+            <header className="z-20 mb-2.5 xl:mb-4 flex w-full max-w-6xl xl:max-w-7xl shrink-0 items-center justify-between gap-3">
                 <button
                     onClick={handleLeaveRoom}
                     className="inline-flex items-center gap-2 rounded-full border-[2.5px] border-[#2C2C2C] bg-white px-3.5 py-1.5 font-heading text-sm font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] ink-press"
@@ -162,15 +162,15 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                 />
             </header>
 
-            <main className="w-full max-w-6xl flex-1 min-h-0 flex flex-col">
-                <section className="mb-3 sm:mb-4 shrink-0 flex flex-col gap-3 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-3.5 shadow-[5px_5px_0px_#2C2C2C] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
+            <main className="w-full max-w-6xl xl:max-w-7xl flex-1 min-h-0 flex flex-col">
+                <section className="mb-3 sm:mb-4 xl:mb-5 shrink-0 flex flex-col gap-3 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-3.5 shadow-[5px_5px_0px_#2C2C2C] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5 xl:px-6 xl:py-4">
                     <div className="min-w-0">
-                        <p className="text-[11px] font-bold uppercase tracking-wide text-[#666666]">Your party ticket</p>
+                        <p className="text-[11px] xl:text-xs font-bold uppercase tracking-wide text-[#666666]">Your party ticket</p>
                         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                            <h1 className="font-display text-2xl font-bold text-[#2C2C2C] sm:text-3xl">
+                            <h1 className="font-display text-2xl font-bold text-[#2C2C2C] sm:text-3xl xl:text-4xl">
                                 <span className="font-mono tabular-nums">#{room.room_code}</span>
                             </h1>
-                            <p className="text-sm font-semibold text-[#666666]">
+                            <p className="text-sm xl:text-base font-semibold text-[#666666]">
                                 {GAME_MODE_CONFIG[activeMode].name} <span aria-hidden="true">•</span> {players.length}/{maxPlayers} players
                             </p>
                         </div>
@@ -193,10 +193,10 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                     </div>
                 </section>
 
-                <div className="grid grid-cols-1 items-start lg:items-stretch gap-4 lg:gap-5 lg:grid-cols-12 flex-1 min-h-0">
+                <div className="grid grid-cols-1 items-start lg:items-stretch gap-4 lg:gap-5 xl:gap-6 lg:grid-cols-12 flex-1 min-h-0">
                     <section className="min-w-0 lg:col-span-7 flex flex-col lg:h-full lg:min-h-0" aria-labelledby="roster-heading">
-                        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                            <h2 id="roster-heading" className="font-display text-xl font-bold text-[#2C2C2C]">Player Roster</h2>
+                        <div className="mb-2.5 xl:mb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                            <h2 id="roster-heading" className="font-display text-xl xl:text-2xl font-bold text-[#2C2C2C]">Player Roster</h2>
                             <div className="flex items-center gap-2 text-sm font-semibold text-[#666666]">
                                 <span className="tabular-nums">{players.length}/{maxPlayers} players</span>
                                 {isFull ? (
@@ -207,9 +207,9 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1 content-start">
+                        <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 xl:gap-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1 content-start">
                             {players.map(player => (
-                                <article key={player.id} className="group relative flex min-w-0 flex-col items-center rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white px-3 pb-3 pt-9 text-center shadow-[3px_3px_0px_#2C2C2C]">
+                                <article key={player.id} className="group relative flex min-w-0 flex-col items-center rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white px-3 pb-3.5 pt-9 xl:px-4 xl:pb-4 xl:pt-10 text-center shadow-[3px_3px_0px_#2C2C2C]">
                                     {player.is_host && (
                                         <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border-2 border-[#2C2C2C] bg-[#2C2C2C] px-2 py-1 text-[10px] font-bold tracking-wide text-white">
                                             <Crown aria-hidden="true" className="h-3 w-3" />
@@ -227,12 +227,12 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                                         </button>
                                     )}
                                     <div className="relative mb-2">
-                                        <div className="h-14 w-14 overflow-hidden rounded-full border-2 border-[#2C2C2C] bg-paper-warm sm:h-16 sm:w-16">
+                                        <div className="h-14 w-14 overflow-hidden rounded-full border-2 border-[#2C2C2C] bg-paper-warm sm:h-16 sm:w-16 xl:h-[4.5rem] xl:w-[4.5rem]">
                                             <PlayerAvatar
                                                 avatar={player.avatar}
                                                 fallbackSeed={player.id}
                                                 alt={player.display_name}
-                                                size={64}
+                                                size={72}
                                             />
                                         </div>
                                         <span
@@ -249,7 +249,7 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                             ))}
 
                             {Array.from({ length: visibleOpenSlots }, (_, index) => (
-                                <div key={`open-${index}`} className="flex min-h-28 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#2C2C2C]/45 bg-white/50 p-3 text-center text-[#666666]">
+                                <div key={`open-${index}`} className="flex min-h-28 xl:min-h-36 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#2C2C2C]/45 bg-white/50 p-3 text-center text-[#666666]">
                                     <Users aria-hidden="true" className="mb-1.5 h-5 w-5" />
                                     <span className="text-sm font-bold">Open seat</span>
                                 </div>
@@ -263,7 +263,7 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                             <p className="mt-2 text-center text-xs font-semibold text-[#666666] shrink-0">Waiting for players...</p>
                         )}
 
-                        <div className="mt-3 shrink-0 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-2.5 text-center shadow-[4px_4px_0px_#2C2C2C]">
+                        <div className="mt-3 xl:mt-4 shrink-0 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-2.5 xl:p-3.5 text-center shadow-[4px_4px_0px_#2C2C2C]">
                             {isHost ? (
                                 <Button
                                     onClick={startGame}

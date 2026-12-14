@@ -1013,36 +1013,36 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
 
         const podiumSlots = sortedStandings.length === 2
             ? [
-                { player: secondPlace, place: 2, heightClass: 'min-h-[96px]', bgClass: 'bg-[#E5E7EB]', label: '2nd' },
-                { player: firstPlace, place: 1, heightClass: 'min-h-[120px]', bgClass: 'bg-[#FEF9C3]', label: '1st' },
+                { player: secondPlace, place: 2, heightClass: 'min-h-[96px] xl:min-h-[124px]', bgClass: 'bg-[#E5E7EB]', label: '2nd' },
+                { player: firstPlace, place: 1, heightClass: 'min-h-[120px] xl:min-h-[156px]', bgClass: 'bg-[#FEF9C3]', label: '1st' },
             ]
             : [
-                { player: secondPlace, place: 2, heightClass: 'min-h-[96px]', bgClass: 'bg-[#E5E7EB]', label: '2nd' },
-                { player: firstPlace, place: 1, heightClass: 'min-h-[120px]', bgClass: 'bg-[#FEF9C3]', label: '1st' },
-                { player: thirdPlace, place: 3, heightClass: 'min-h-[80px]', bgClass: 'bg-[#FED7AA]', label: '3rd' },
+                { player: secondPlace, place: 2, heightClass: 'min-h-[96px] xl:min-h-[124px]', bgClass: 'bg-[#E5E7EB]', label: '2nd' },
+                { player: firstPlace, place: 1, heightClass: 'min-h-[120px] xl:min-h-[156px]', bgClass: 'bg-[#FEF9C3]', label: '1st' },
+                { player: thirdPlace, place: 3, heightClass: 'min-h-[80px] xl:min-h-[104px]', bgClass: 'bg-[#FED7AA]', label: '3rd' },
             ];
 
         return (
-            <div className="flex flex-col items-center justify-center min-h-dvh lg:h-dvh lg:overflow-hidden p-3 sm:p-4 pt-safe pb-safe">
-                <div className="w-full max-w-2xl sketch-card sketch-shadow-lg bg-paper p-4 sm:p-6 text-center animate-fade-in">
+            <div className="flex flex-col items-center justify-center min-h-dvh lg:h-dvh lg:overflow-hidden p-3 sm:p-4 xl:p-6 pt-safe pb-safe">
+                <div className="w-full max-w-2xl xl:max-w-3xl sketch-card sketch-shadow-lg bg-paper p-4 sm:p-6 xl:p-8 text-center animate-fade-in">
                     {/* Header */}
-                    <div className="mb-4">
+                    <div className="mb-4 xl:mb-6">
                         <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-yellow-300 border-2 border-[#2C2C2C] text-[11px] font-heading font-bold uppercase tracking-wider mb-1.5">
                             <Trophy className="w-3.5 h-3.5 stroke-[2.5]" />
                             <span>Final Results</span>
                         </div>
-                        <h1 className="text-2xl sm:text-3xl font-display text-[#2C2C2C]">
+                        <h1 className="text-2xl sm:text-3xl xl:text-4xl font-display text-[#2C2C2C]">
                             Winner Podium
                         </h1>
                         {room.current_word && (
-                            <p className="text-xs text-[#666666] mt-0.5">
+                            <p className="text-xs xl:text-sm text-[#666666] mt-0.5">
                                 Last word: <span className="font-mono font-bold uppercase text-[#2C2C2C]">{room.current_word}</span>
                             </p>
                         )}
                     </div>
 
                     {/* 3-Step (or 2-Step) Winner Podium */}
-                    <div className={`grid ${sortedStandings.length === 2 ? 'grid-cols-2 max-w-md mx-auto' : 'grid-cols-3'} gap-2.5 sm:gap-4 items-end mb-4`}>
+                    <div className={`grid ${sortedStandings.length === 2 ? 'grid-cols-2 max-w-md mx-auto' : 'grid-cols-3'} gap-2.5 sm:gap-4 xl:gap-5 items-end mb-4 xl:mb-6`}>
                         {podiumSlots.map(({ player, place, heightClass, bgClass, label }) => {
                             if (!player) return <div key={place} />;
                             const isFirst = place === 1;
@@ -1056,14 +1056,14 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                                         )}
                                         <div
                                             className={`rounded-full border-[3px] border-[#2C2C2C] overflow-hidden bg-paper-warm sketch-shadow-sm ${
-                                                isFirst ? 'w-16 h-16 sm:w-20 sm:h-20' : 'w-12 h-12 sm:w-16 sm:h-16'
+                                                isFirst ? 'w-16 h-16 sm:w-20 sm:h-20 xl:w-24 xl:h-24' : 'w-12 h-12 sm:w-16 sm:h-16 xl:w-20 xl:h-20'
                                             }`}
                                         >
                                             <PlayerAvatar
                                                 avatar={player.avatar}
                                                 fallbackSeed={player.id}
                                                 alt={player.display_name}
-                                                size={isFirst ? 80 : 64}
+                                                size={isFirst ? 96 : 80}
                                             />
                                         </div>
                                     </div>
@@ -1105,8 +1105,8 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                     )}
 
                     {/* Stat-Backed Awards & Personal Career Delta */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4 text-left">
-                        <div className="p-3 rounded-xl bg-[#E5F4FF] border-2 border-[#2C2C2C]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 xl:gap-4 mb-4 xl:mb-6 text-left">
+                        <div className="p-3 xl:p-4 rounded-xl bg-[#E5F4FF] border-2 border-[#2C2C2C]">
                             <div className="flex items-center gap-1.5 font-heading font-bold text-xs uppercase tracking-wider text-[#2563EB] mb-1">
                                 <Award className="w-4 h-4 stroke-[2.5]" />
                                 <span>Match Highlights</span>
@@ -1123,7 +1123,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
                             </div>
                         </div>
 
-                        <div className="p-3 rounded-xl bg-[#F0FFE5] border-2 border-[#2C2C2C]">
+                        <div className="p-3 xl:p-4 rounded-xl bg-[#F0FFE5] border-2 border-[#2C2C2C]">
                             <div className="flex items-center gap-1.5 font-heading font-bold text-xs uppercase tracking-wider text-green-800 mb-1">
                                 <Trophy className="w-4 h-4 stroke-[2.5]" />
                                 <span>Your Career</span>
@@ -1203,7 +1203,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
     const isTimeLow = timeLeft > 0 && timeLeft <= GAME_TIMERS.TIMER_WARN_THRESHOLD_SECONDS;
 
     return (
-        <div className="h-[100dvh] flex flex-col overflow-hidden bg-transparent lg:max-w-[1440px] lg:mx-auto lg:p-3">
+        <div className="h-[100dvh] flex flex-col overflow-hidden bg-transparent lg:max-w-[1440px] xl:max-w-[1600px] lg:mx-auto lg:p-3 xl:p-4">
 
             {/* Top Bar */}
             <GameHeader
@@ -1245,7 +1245,7 @@ export default function GameView({ room, players, currentPlayerId }: GameViewPro
             <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(0,1fr)_18rem] lg:flex lg:flex-row gap-0 md:gap-3 lg:gap-4 relative">
 
                 {/* Wide (1024px+): Left Players Column */}
-                <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:sketchy-border lg:bg-white lg:shadow-[4px_4px_0px_#2C2C2C] lg:overflow-hidden">
+                <aside className="hidden lg:flex lg:w-56 xl:w-64 lg:shrink-0 lg:sketchy-border lg:bg-white lg:shadow-[4px_4px_0px_#2C2C2C] lg:overflow-hidden">
                     <PlayerList
                         players={players}
                         currentDrawerId={safestDrawer?.id}

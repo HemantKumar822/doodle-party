@@ -230,9 +230,9 @@ export default function Home() {
   const hasName = name.trim().length >= GAME_LIMITS.MIN_NAME_LENGTH;
 
   return (
-    <main className="flex min-h-dvh lg:h-dvh lg:overflow-hidden flex-col justify-between px-4 py-3 sm:px-6 sm:py-3.5 pt-safe pb-safe relative overflow-x-hidden">
+    <main className="flex min-h-dvh lg:h-dvh lg:overflow-hidden flex-col justify-between px-4 py-3 sm:px-6 sm:py-4 xl:px-8 xl:py-5 pt-safe pb-safe relative overflow-x-hidden">
       {/* Full-Width Top Bar */}
-      <header className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3 z-20 shrink-0">
+      <header className="w-full max-w-5xl xl:max-w-6xl mx-auto flex items-center justify-between gap-3 z-20 shrink-0">
         <div className="inline-flex items-center gap-2 bg-paper px-3.5 py-2 rounded-full border-2 border-[#2C2C2C] sketch-shadow-sm">
           <span className="w-6 h-6 rounded-full bg-yellow-300 border-[1.5px] border-[#2C2C2C] flex items-center justify-center">
             <Pencil className="w-3.5 h-3.5 text-[#2C2C2C] stroke-[2.5]" />
@@ -264,19 +264,19 @@ export default function Home() {
       <ProfileStatsModal isOpen={showStats} onClose={() => setShowStats(false)} />
 
       {/* Center Stage: Hero + 12-Col Studio Card */}
-      <div className="z-10 my-auto py-2 sm:py-3 w-full max-w-5xl mx-auto flex flex-col gap-3 sm:gap-4">
+      <div className="z-10 my-auto py-2 sm:py-3 xl:py-4 w-full max-w-5xl xl:max-w-6xl mx-auto flex flex-col gap-3 sm:gap-4 xl:gap-6">
         {/* Hero Header */}
         <div className="text-center">
           <div className="inline-block relative">
             <h1
-              className="font-display leading-none tracking-tight select-none text-4xl sm:text-5xl lg:text-[3.25rem]"
+              className="font-display leading-none tracking-tight select-none text-4xl sm:text-5xl lg:text-[3.5rem] xl:text-[4.25rem]"
               style={{ color: COLORS.palette.red }}
             >
               Doodle Party
             </h1>
             <svg
               viewBox="0 0 280 18"
-              className="w-40 sm:w-52 h-3 mx-auto mt-0.5 text-[#2C2C2C]"
+              className="w-44 sm:w-56 xl:w-64 h-3.5 mx-auto mt-1 text-[#2C2C2C]"
               fill="none"
               aria-hidden="true"
             >
@@ -294,21 +294,21 @@ export default function Home() {
               />
             </svg>
           </div>
-          <p className="mt-1 text-xs sm:text-base font-heading font-semibold text-[#666666]">
+          <p className="mt-1 sm:mt-1.5 text-xs sm:text-base xl:text-lg font-heading font-semibold text-[#666666]">
             Draw • Guess • Laugh Together
           </p>
         </div>
 
         {/* Main 12-Column Studio Card */}
-        <section className="sketch-card sketch-shadow-lg bg-paper p-4 sm:p-5 lg:p-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-stretch">
+        <section className="sketch-card sketch-shadow-lg bg-paper p-4 sm:p-6 xl:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 xl:gap-9 items-stretch">
             {/* Left (5 cols): Identity Studio */}
-            <div className="lg:col-span-5 flex flex-col justify-between gap-4 pb-5 lg:pb-0 lg:pr-7 border-b-2 lg:border-b-0 lg:border-r-2 border-[#E8E0CF]">
+            <div className="lg:col-span-5 flex flex-col justify-between gap-4 xl:gap-6 pb-5 lg:pb-0 lg:pr-7 xl:pr-9 border-b-2 lg:border-b-0 lg:border-r-2 border-[#E8E0CF]">
               <div className="flex flex-col items-center">
-                <span className="text-xs font-heading font-bold uppercase tracking-wider text-[#666666] mb-2">
+                <span className="text-xs xl:text-sm font-heading font-bold uppercase tracking-wider text-[#666666] mb-2 xl:mb-3">
                   Your Artist Identity
                 </span>
-                <AvatarSelector value={avatar} onChange={handleAvatarChange} size={78} />
+                <AvatarSelector value={avatar} onChange={handleAvatarChange} size={88} />
               </div>
 
               <div>
@@ -349,16 +349,16 @@ export default function Home() {
             </div>
 
             {/* Right (7 cols): Host & Join Action Cards */}
-            <div className="lg:col-span-7 flex flex-col justify-center gap-3">
+            <div className="lg:col-span-7 flex flex-col justify-center gap-3.5 xl:gap-5">
               {/* Host a Party Card (Butter Yellow) */}
-              <div className="rounded-2xl bg-[#FEF9C3] border-2 border-[#2C2C2C] sketch-shadow-sm p-3.5 sm:p-4">
-                <div className="flex items-start justify-between gap-3 mb-2.5">
+              <div className="rounded-2xl bg-[#FEF9C3] border-2 border-[#2C2C2C] sketch-shadow-sm p-4 sm:p-5 xl:p-6">
+                <div className="flex items-start justify-between gap-3 mb-2.5 xl:mb-3.5">
                   <div>
-                    <h2 className="font-heading font-bold text-lg sm:text-xl text-[#2C2C2C] flex items-center gap-2">
+                    <h2 className="font-heading font-bold text-lg sm:text-xl xl:text-2xl text-[#2C2C2C] flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-amber-600 stroke-[2.5]" />
                       <span>Host a Party</span>
                     </h2>
-                    <p className="text-xs sm:text-sm text-[#4A4A4A] mt-0.5">
+                    <p className="text-xs sm:text-sm xl:text-base text-[#4A4A4A] mt-0.5">
                       {DEFAULT_SETTINGS.rounds} rounds • {DEFAULT_SETTINGS.draw_time}s per turn • Up to {DEFAULT_SETTINGS.max_players} players
                     </p>
                   </div>
@@ -368,7 +368,7 @@ export default function Home() {
                   type="button"
                   onClick={createRoom}
                   disabled={loading}
-                  className="w-full py-2.5 px-5 rounded-xl font-heading font-bold text-base sm:text-lg bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] ink-press flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 xl:py-3.5 px-5 rounded-xl font-heading font-bold text-base sm:text-lg xl:text-xl bg-yellow-300 hover:bg-yellow-400 text-[#2C2C2C] ink-press flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Palette className="w-5 h-5 stroke-[2.5]" />
                   <span>{loading ? 'Creating Party...' : 'Create Party'}</span>
@@ -376,18 +376,18 @@ export default function Home() {
               </div>
 
               {/* Join a Friend Card (Sky Blue) */}
-              <div className="rounded-2xl bg-[#E5F4FF] border-2 border-[#2C2C2C] sketch-shadow-sm p-3.5 sm:p-4">
-                <div className="mb-2.5">
-                  <h2 className="font-heading font-bold text-lg sm:text-xl text-[#2C2C2C] flex items-center gap-2">
+              <div className="rounded-2xl bg-[#E5F4FF] border-2 border-[#2C2C2C] sketch-shadow-sm p-4 sm:p-5 xl:p-6">
+                <div className="mb-2.5 xl:mb-3.5">
+                  <h2 className="font-heading font-bold text-lg sm:text-xl xl:text-2xl text-[#2C2C2C] flex items-center gap-2">
                     <Users className="w-5 h-5 text-[#2563EB] stroke-[2.5]" />
                     <span>Join a Friend</span>
                   </h2>
-                  <p className="text-xs sm:text-sm text-[#4A4A4A] mt-0.5">
+                  <p className="text-xs sm:text-sm xl:text-base text-[#4A4A4A] mt-0.5">
                     Enter a {GAME_LIMITS.ROOM_CODE_LENGTH}-letter code or paste an invite link.
                   </p>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="flex flex-col sm:flex-row gap-2.5 xl:gap-3">
                   <input
                     type="text"
                     value={joinCode}
@@ -402,7 +402,7 @@ export default function Home() {
                     }}
                     placeholder="ABC123 or invite URL"
                     aria-label="Party code or invite link"
-                    className={`flex-1 min-w-0 px-3.5 py-2.5 border-2 rounded-xl font-mono font-bold tabular-nums text-base uppercase tracking-wider text-center sm:text-left bg-paper focus:outline-none focus:ring-4 focus:ring-blue-300/70 transition-all ${
+                    className={`flex-1 min-w-0 px-3.5 py-2.5 xl:py-3 border-2 rounded-xl font-mono font-bold tabular-nums text-base uppercase tracking-wider text-center sm:text-left bg-paper focus:outline-none focus:ring-4 focus:ring-blue-300/70 transition-all ${
                       joinError ? 'border-red-500' : 'border-[#2C2C2C]'
                     }`}
                   />
@@ -410,7 +410,7 @@ export default function Home() {
                     type="button"
                     onClick={joinRoom}
                     disabled={joining}
-                    className="px-5 py-2.5 rounded-xl font-heading font-bold text-base bg-[#2563EB] hover:bg-[#1D4ED8] text-white ink-press shrink-0 flex items-center justify-center gap-2 cursor-pointer"
+                    className="px-5 py-2.5 xl:px-6 xl:py-3 rounded-xl font-heading font-bold text-base xl:text-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white ink-press shrink-0 flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span>{joining ? 'Joining...' : 'Join Party'}</span>
                     <ArrowRight className="w-4 h-4 stroke-[2.5]" />
@@ -431,16 +431,16 @@ export default function Home() {
         </section>
 
         {/* Compact 3-Step How to Play Strip */}
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-xs sm:text-sm font-heading font-semibold text-[#2C2C2C]">
-          <span className="px-3.5 py-1.5 rounded-full bg-paper border-2 border-[#2C2C2C] sketch-shadow-sm">
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 xl:gap-4 text-xs sm:text-sm xl:text-base font-heading font-semibold text-[#2C2C2C]">
+          <span className="px-3.5 py-1.5 xl:px-4 xl:py-2 rounded-full bg-paper border-2 border-[#2C2C2C] sketch-shadow-sm">
             1. Pick a Word
           </span>
           <span className="text-[#666666] font-bold" aria-hidden="true">→</span>
-          <span className="px-3.5 py-1.5 rounded-full bg-[#FFF4E5] border-2 border-[#2C2C2C] sketch-shadow-sm">
+          <span className="px-3.5 py-1.5 xl:px-4 xl:py-2 rounded-full bg-[#FFF4E5] border-2 border-[#2C2C2C] sketch-shadow-sm">
             2. Sketch Fast
           </span>
           <span className="text-[#666666] font-bold" aria-hidden="true">→</span>
-          <span className="px-3.5 py-1.5 rounded-full bg-[#F0FFE5] border-2 border-[#2C2C2C] sketch-shadow-sm">
+          <span className="px-3.5 py-1.5 xl:px-4 xl:py-2 rounded-full bg-[#F0FFE5] border-2 border-[#2C2C2C] sketch-shadow-sm">
             3. Guess &amp; Win
           </span>
         </div>
