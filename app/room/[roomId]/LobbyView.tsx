@@ -145,8 +145,8 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
     const activeMode = room.settings?.game_mode || DEFAULT_SETTINGS.game_mode;
 
     return (
-        <div className="flex min-h-dvh flex-col items-center bg-paper p-4 pt-safe pb-safe">
-            <header className="z-20 mb-4 flex w-full max-w-6xl shrink-0 items-center justify-between gap-3">
+        <div className="flex min-h-dvh lg:h-dvh lg:overflow-hidden flex-col items-center bg-paper p-3 sm:p-4 pt-safe pb-safe">
+            <header className="z-20 mb-2.5 flex w-full max-w-6xl shrink-0 items-center justify-between gap-3">
                 <button
                     onClick={handleLeaveRoom}
                     className="inline-flex items-center gap-2 rounded-full border-[2.5px] border-[#2C2C2C] bg-white px-3.5 py-1.5 font-heading text-sm font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] ink-press"
@@ -162,28 +162,30 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                 />
             </header>
 
-            <main className="w-full max-w-6xl flex-1">
-                <section className="mb-6 flex flex-col gap-4 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-5 shadow-[6px_6px_0px_#2C2C2C] sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <main className="w-full max-w-6xl flex-1 min-h-0 flex flex-col">
+                <section className="mb-3 sm:mb-4 shrink-0 flex flex-col gap-3 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-3.5 shadow-[5px_5px_0px_#2C2C2C] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
                     <div className="min-w-0">
-                        <p className="mb-1 text-xs font-bold uppercase tracking-wide text-[#666666]">Your party ticket</p>
-                        <h1 className="font-display text-2xl font-bold text-[#2C2C2C] sm:text-3xl">
-                            <span className="font-mono tabular-nums">#{room.room_code}</span>
-                        </h1>
-                        <p className="mt-1 text-sm font-semibold text-[#666666]">
-                            {GAME_MODE_CONFIG[activeMode].name} <span aria-hidden="true">•</span> {players.length}/{maxPlayers} players
-                        </p>
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-[#666666]">Your party ticket</p>
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                            <h1 className="font-display text-2xl font-bold text-[#2C2C2C] sm:text-3xl">
+                                <span className="font-mono tabular-nums">#{room.room_code}</span>
+                            </h1>
+                            <p className="text-sm font-semibold text-[#666666]">
+                                {GAME_MODE_CONFIG[activeMode].name} <span aria-hidden="true">•</span> {players.length}/{maxPlayers} players
+                            </p>
+                        </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <button
                             onClick={() => void copyText(room.room_code, 'code')}
-                            className="inline-flex items-center gap-2 rounded-xl border-2 border-[#2C2C2C] bg-yellow-300 px-4 py-2.5 font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2C2C2C] active:translate-y-0.5 active:shadow-none"
+                            className="inline-flex items-center gap-2 rounded-xl border-2 border-[#2C2C2C] bg-yellow-300 px-3.5 py-2 font-bold text-sm text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2C2C2C] active:translate-y-0.5 active:shadow-none cursor-pointer"
                         >
                             {copied === 'code' ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}
                             {copied === 'code' ? 'Copied!' : 'Copy Code'}
                         </button>
                         <button
                             onClick={() => void copyText(window.location.href, 'link')}
-                            className="inline-flex items-center gap-2 rounded-xl border-2 border-[#2C2C2C] bg-white px-4 py-2.5 font-bold text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2C2C2C] active:translate-y-0.5 active:shadow-none"
+                            className="inline-flex items-center gap-2 rounded-xl border-2 border-[#2C2C2C] bg-white px-3.5 py-2 font-bold text-sm text-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2C2C2C] active:translate-y-0.5 active:shadow-none cursor-pointer"
                         >
                             {copied === 'link' ? <Check aria-hidden="true" className="h-4 w-4" /> : <Link2 aria-hidden="true" className="h-4 w-4" />}
                             {copied === 'link' ? 'Copied!' : 'Copy Invite Link'}
@@ -191,9 +193,9 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                     </div>
                 </section>
 
-                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-                    <section className="min-w-0 lg:col-span-7" aria-labelledby="roster-heading">
-                        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="grid grid-cols-1 items-start lg:items-stretch gap-4 lg:gap-5 lg:grid-cols-12 flex-1 min-h-0">
+                    <section className="min-w-0 lg:col-span-7 flex flex-col lg:h-full lg:min-h-0" aria-labelledby="roster-heading">
+                        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
                             <h2 id="roster-heading" className="font-display text-xl font-bold text-[#2C2C2C]">Player Roster</h2>
                             <div className="flex items-center gap-2 text-sm font-semibold text-[#666666]">
                                 <span className="tabular-nums">{players.length}/{maxPlayers} players</span>
@@ -205,9 +207,9 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                        <div className="grid grid-cols-2 gap-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1 content-start">
                             {players.map(player => (
-                                <article key={player.id} className="group relative flex min-w-0 flex-col items-center rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white px-3 pb-4 pt-12 text-center shadow-[3px_3px_0px_#2C2C2C]">
+                                <article key={player.id} className="group relative flex min-w-0 flex-col items-center rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white px-3 pb-3 pt-9 text-center shadow-[3px_3px_0px_#2C2C2C]">
                                     {player.is_host && (
                                         <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border-2 border-[#2C2C2C] bg-[#2C2C2C] px-2 py-1 text-[10px] font-bold tracking-wide text-white">
                                             <Crown aria-hidden="true" className="h-3 w-3" />
@@ -224,44 +226,44 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                                             <X aria-hidden="true" className="h-4 w-4" />
                                         </button>
                                     )}
-                                    <div className="relative mb-3">
-                                        <div className="h-20 w-20 overflow-hidden rounded-full border-2 border-[#2C2C2C] bg-paper-warm sm:h-24 sm:w-24">
+                                    <div className="relative mb-2">
+                                        <div className="h-14 w-14 overflow-hidden rounded-full border-2 border-[#2C2C2C] bg-paper-warm sm:h-16 sm:w-16">
                                             <PlayerAvatar
                                                 avatar={player.avatar}
                                                 fallbackSeed={player.id}
                                                 alt={player.display_name}
-                                                size={96}
+                                                size={64}
                                             />
                                         </div>
                                         <span
-                                            className={`absolute bottom-0 right-0 h-5 w-5 rounded-full border-2 border-white shadow-md ${player.is_connected ? 'bg-green-500' : 'bg-[#A1A1AA]'}`}
+                                            className={`absolute bottom-0 right-0 h-4 w-4 rounded-full border-2 border-white shadow-md ${player.is_connected ? 'bg-green-500' : 'bg-[#A1A1AA]'}`}
                                             title={player.is_connected ? 'Online' : 'Offline'}
                                             aria-label={player.is_connected ? 'Online' : 'Offline'}
                                         />
                                     </div>
-                                    <p className="max-w-full truncate font-bold text-base text-[#2C2C2C] sm:text-lg">{player.display_name}</p>
+                                    <p className="max-w-full truncate font-bold text-sm sm:text-base text-[#2C2C2C]">{player.display_name}</p>
                                     {player.id === currentPlayerId && (
-                                        <span className="mt-2 rounded-full bg-[#FACC15] px-2.5 py-0.5 text-xs font-bold text-[#2C2C2C]">(You)</span>
+                                        <span className="mt-1 rounded-full bg-[#FACC15] px-2.5 py-0.5 text-[11px] font-bold text-[#2C2C2C]">(You)</span>
                                     )}
                                 </article>
                             ))}
 
                             {Array.from({ length: visibleOpenSlots }, (_, index) => (
-                                <div key={`open-${index}`} className="flex min-h-40 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#2C2C2C]/45 bg-white/50 p-4 text-center text-[#666666]">
-                                    <Users aria-hidden="true" className="mb-2 h-6 w-6" />
-                                    <span className="font-bold">Open seat</span>
+                                <div key={`open-${index}`} className="flex min-h-28 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#2C2C2C]/45 bg-white/50 p-3 text-center text-[#666666]">
+                                    <Users aria-hidden="true" className="mb-1.5 h-5 w-5" />
+                                    <span className="text-sm font-bold">Open seat</span>
                                 </div>
                             ))}
                         </div>
 
                         {hiddenOpenSlots > 0 && (
-                            <p className="mt-3 text-center text-sm font-semibold text-[#666666]">+{hiddenOpenSlots} more open seats</p>
+                            <p className="mt-2 text-center text-xs font-semibold text-[#666666] shrink-0">+{hiddenOpenSlots} more open seats</p>
                         )}
                         {players.length < GAME_LIMITS.MIN_PLAYERS_TO_START && (
-                            <p className="mt-4 text-center text-sm font-semibold text-[#666666]">Waiting for players...</p>
+                            <p className="mt-2 text-center text-xs font-semibold text-[#666666] shrink-0">Waiting for players...</p>
                         )}
 
-                        <div className="mt-6 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-3 text-center shadow-[4px_4px_0px_#2C2C2C]">
+                        <div className="mt-3 shrink-0 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-2.5 text-center shadow-[4px_4px_0px_#2C2C2C]">
                             {isHost ? (
                                 <Button
                                     onClick={startGame}
@@ -280,7 +282,7 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                         </div>
                     </section>
 
-                    <aside className="min-w-0 lg:col-span-5 lg:sticky lg:top-4">
+                    <aside className="min-w-0 lg:col-span-5 lg:h-full lg:min-h-0 lg:overflow-y-auto">
                         <SettingsPanel room={room} isHost={Boolean(isHost)} playerCount={players.length} />
                     </aside>
                 </div>
