@@ -162,7 +162,7 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                 />
             </header>
 
-            <main className="w-full max-w-6xl xl:max-w-7xl flex-1 min-h-0 flex flex-col">
+            <main className="w-full max-w-6xl xl:max-w-7xl flex-1 min-h-0 flex flex-col lg:pb-1">
                 <section className="mb-3 sm:mb-4 xl:mb-5 shrink-0 flex flex-col gap-3 rounded-2xl border-[2.5px] border-[#2C2C2C] bg-white p-3.5 shadow-[5px_5px_0px_#2C2C2C] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5 xl:px-6 xl:py-4">
                     <div className="min-w-0">
                         <p className="text-[11px] xl:text-xs font-bold uppercase tracking-wide text-[#666666]">Your party ticket</p>
@@ -282,7 +282,7 @@ export default function LobbyView({ room, players: rawPlayers, currentPlayerId }
                         </div>
                     </section>
 
-                    <aside className="min-w-0 lg:col-span-5 lg:h-full lg:min-h-0 lg:overflow-y-auto">
+                    <aside className="min-w-0 lg:col-span-5 lg:pb-1.5 lg:pr-1">
                         <SettingsPanel room={room} isHost={Boolean(isHost)} playerCount={players.length} />
                     </aside>
                 </div>

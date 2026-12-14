@@ -108,7 +108,7 @@ export default function SettingsPanel({ room, isHost, playerCount }: SettingsPan
 
                 <div>
                     <h3 className="mb-1.5 xl:mb-2 text-xs font-bold uppercase tracking-wide text-[#666666]">Visual Mode</h3>
-                    <div className="grid grid-cols-1 gap-2 xl:gap-2.5">
+                    <div className={`grid grid-cols-1 ${isHost ? 'lg:grid-cols-3' : ''} gap-2 xl:gap-2.5`}>
                         {visibleModes.map(mode => {
                             const config = GAME_MODE_CONFIG[mode.value];
                             const selected = activeMode === mode.value;
@@ -119,20 +119,22 @@ export default function SettingsPanel({ room, isHost, playerCount }: SettingsPan
                                     onClick={() => isHost && void updateSetting('game_mode', mode.value)}
                                     disabled={!isHost || saving}
                                     aria-pressed={selected}
-                                    className={`rounded-xl border-2 p-2.5 xl:p-3.5 text-left transition-all ${mode.tone} ${selected ? 'border-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C]' : 'border-[#2C2C2C]/30'} ${isHost ? 'hover:-translate-y-0.5 hover:border-[#2C2C2C] cursor-pointer' : 'cursor-default'}`}
+                                    className={`flex flex-col justify-between rounded-xl border-2 p-2.5 xl:p-3 text-left transition-all ${mode.tone} ${selected ? 'border-[#2C2C2C] shadow-[3px_3px_0px_#2C2C2C]' : 'border-[#2C2C2C]/30'} ${isHost ? 'hover:-translate-y-0.5 hover:border-[#2C2C2C] cursor-pointer' : 'cursor-default'}`}
                                 >
-                                    <span className="flex items-center justify-between gap-2">
-                                        <span className="font-display text-sm xl:text-base font-bold text-[#2C2C2C]">{config.name}</span>
-                                        {selected && <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#2C2C2C]">Active</span>}
-                                    </span>
-                                    <span className="mt-0.5 block line-clamp-1 xl:line-clamp-none text-xs text-[#555555]">{config.description}</span>
-                                    <span className="mt-1.5 flex items-center gap-1.5 text-xs font-bold tabular-nums text-[#2C2C2C]">
+                                    <div>
+                                        <span className="flex items-center justify-between gap-1.5">
+                                            <span className="font-display text-sm xl:text-base font-bold text-[#2C2C2C]">{config.name}</span>
+                                            {selected && <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#2C2C2C]">Active</span>}
+                                        </span>
+                                        <span className="mt-1 block line-clamp-2 text-[11px] xl:text-xs text-[#555555]">{config.description}</span>
+                                    </div>
+                                    <span className="mt-2 flex items-center gap-1.5 text-[11px] xl:text-xs font-bold tabular-nums text-[#2C2C2C]">
                                         <Clock3 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                                         {modeClock(mode.value)}
                                     </span>
                                     {mode.value === 'relay' && selected && playerCount < 3 && (
                                         <span className="mt-1 block text-[11px] text-[#555555]">
-                                            Relay is best with 3+ players; with {playerCount}, a player may draw more than one pass.
+                                            Best with 3+ players (with {playerCount}, players may draw multiple passes).
                                         </span>
                                     )}
                                 </button>
@@ -141,14 +143,16 @@ export default function SettingsPanel({ room, isHost, playerCount }: SettingsPan
                     </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2" aria-label="Current game rules">
-                    <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs font-bold">{settings.rounds} rounds</span>
-                    <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs font-bold">{settings.word_count} words</span>
-                    <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs font-bold">{settings.max_players} max players</span>
-                    <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs font-bold">
-                        Hints {hintsAllowed ? (settings.hints_enabled ? 'On' : 'Off') : 'Off in Speed'}
-                    </span>
-                </div>
+                {!isHost && (
+                    <div className="flex flex-wrap gap-2" aria-label="Current game rules">
+                        <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs xl:text-sm font-bold">{settings.rounds} rounds</span>
+                        <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs xl:text-sm font-bold">{settings.word_count} words</span>
+                        <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs xl:text-sm font-bold">{settings.max_players} max players</span>
+                        <span className="rounded-full border border-[#2C2C2C]/20 bg-paper-warm px-3 py-1 text-xs xl:text-sm font-bold">
+                            Hints {hintsAllowed ? (settings.hints_enabled ? 'On' : 'Off') : 'Off in Speed'}
+                        </span>
+                    </div>
+                )}
 
                 {isHost && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 xl:gap-3.5">
